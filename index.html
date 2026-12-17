@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>名古屋ドローンフライト</title>
 <meta name="description" content="名古屋市全域の3D都市モデル（PLATEAU）と航空写真の中を、仮想ドローンで飛び回るブラウザアプリ。">
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/cesium@1.148.0/Build/CesiumUnminified/Widgets/widgets.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/cesium@1.148.0/Build/Cesium/Widgets/widgets.css">
 <style>
 :root{color-scheme:dark;--ink:#f3f6fa;--glass:rgba(10,16,28,.62);--line:rgba(255,255,255,.18);--acc:#3fd0ff}
 *{box-sizing:border-box;min-width:0}
@@ -59,7 +59,7 @@ button:focus-visible,select:focus-visible{outline:2px solid var(--acc);outline-o
 <pre id="dbg" hidden style="position:fixed;left:8px;right:8px;bottom:200px;z-index:8;max-height:30vh;overflow:auto;font-size:11px;background:rgba(0,0,0,.75);color:#ffb3b3;padding:8px;border-radius:8px;white-space:pre-wrap;-webkit-user-select:text;user-select:text"></pre>
 <div id="load">名古屋の3D都市モデルを読み込んでいます…</div>
 
-<script src="https://cdn.jsdelivr.net/npm/cesium@1.148.0/Build/CesiumUnminified/Cesium.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/cesium@1.148.0/Build/Cesium/Cesium.js"></script>
 <script>
 {
 const $=id=>document.getElementById(id);
@@ -84,11 +84,14 @@ const viewer=new C.Viewer('cv',{
 });
 const scene=viewer.scene,cam=scene.camera;
 scene.screenSpaceCameraController.enableInputs=false;
+scene.screenSpaceCameraController.enableCollisionDetection=false;
+const MOBILE=/iPhone|iPad|Android/.test(navigator.userAgent)||(navigator.maxTouchPoints>1&&innerWidth<1100);
 scene.globe.depthTestAgainstTerrain=true;
 scene.globe.baseColor=C.Color.fromCssColorString('#5d646c');
 scene.fog.enabled=true;scene.fog.density=0.00012;
-scene.globe.maximumScreenSpaceError=2;
-viewer.resolutionScale=devicePixelRatio>=3?1:Math.min(devicePixelRatio,1.5);
+scene.globe.maximumScreenSpaceError=MOBILE?4:2;
+scene.globe.tileCacheSize=MOBILE?40:100;
+viewer.resolutionScale=MOBILE?0.9:Math.min(devicePixelRatio,1.5);
 
 // 航空写真（国土地理院 シームレス空中写真）
 const photo=viewer.imageryLayers.addImageryProvider(new C.UrlTemplateImageryProvider({
@@ -106,8 +109,9 @@ let tileset=null;
 (async()=>{
   try{
     tileset=await C.Cesium3DTileset.fromUrl('https://api.plateauview.mlit.go.jp/datacatalog/3dtiles/23-bldg-maxlod2-latest/tileset.json',{
-      maximumScreenSpaceError:innerWidth<700?24:16,skipLevelOfDetail:true,
-      dynamicScreenSpaceError:true,foveatedScreenSpaceError:true,cacheBytes:384*1024*1024
+      maximumScreenSpaceError:MOBILE?24:16,skipLevelOfDetail:true,
+      dynamicScreenSpaceError:true,foveatedScreenSpaceError:true,
+      cacheBytes:(MOBILE?64:384)*1024*1024,maximumCacheOverflowBytes:(MOBILE?32:256)*1024*1024
     });
     const up=C.Cartesian3.fromDegrees(136.906,35.17,-GEOID),base=C.Cartesian3.fromDegrees(136.906,35.17,0);
     tileset.modelMatrix=C.Matrix4.fromTranslation(C.Cartesian3.subtract(up,base,new C.Cartesian3()));
@@ -144,14 +148,14 @@ const setVis=v=>parts.forEach(p=>p.show=v);
 
 function place(s){
   st.lon=s[1];st.lat=s[2];st.heading=C.Math.toRadians(s[4]);st.v={e:0,n:0,u:0};
-  const g=sample(st.lon,st.lat);st.h=(g??0)+s[3];camInit=false;$('place').textContent=s[0];
+  const g=sample(st.lon,st.lat);st.h=(g??0)+s[3];lastGround=g??0;camHeading=st.heading;camInit=false;$('place').textContent=s[0];
 }
 const carto=new C.Cartographic();
 let sampleBroken=false;
 function sample(lon,lat){
   if(sampleBroken||!scene.sampleHeightSupported)return undefined;
   carto.longitude=C.Math.toRadians(lon);carto.latitude=C.Math.toRadians(lat);carto.height=0;
-  try{return scene.sampleHeight(carto,parts)}catch(e){report('sample',e);return undefined}
+  try{const h=scene.sampleHeight(carto,parts);return (Number.isFinite(h)&&h>-200&&h<2000)?h:undefined}catch(e){report('sample',e);return undefined}
 }
 
 // 入力
@@ -216,6 +220,7 @@ function step(){
   st.h+=st.v.u*dt;
   if(st.h<lastGround+0.4){if(st.v.u<-4)hit=true;st.h=lastGround+0.4;st.v.u=Math.max(0,st.v.u)}
   st.h=Math.min(3000,st.h);
+  if(![st.lon,st.lat,st.h,st.heading,st.v.e,st.v.n,st.v.u].every(Number.isFinite)){report('state',new Error('NaN state'));place(SPOTS[0]);lastGround=0;return}
   if(hit&&toastT<=0)toast();
   C.Cartesian3.fromDegrees(st.lon,st.lat,st.h,C.Ellipsoid.WGS84,dronePos);
   hpr.heading=st.heading-Math.PI/2;hpr.pitch=st.tiltF;hpr.roll=st.tiltR;
@@ -232,6 +237,7 @@ function step(){
     C.Matrix4.multiplyByPoint(enu,local,camGoal);
     if(!camInit){C.Cartesian3.clone(camGoal,camPos);camInit=true}
     else C.Cartesian3.lerp(camPos,camGoal,1-Math.exp(-dt*8),camPos);
+    if(!Number.isFinite(camPos.x+camPos.y+camPos.z)){C.Cartesian3.clone(camGoal,camPos)}
     const dir=C.Cartesian3.normalize(C.Cartesian3.subtract(dronePos,camPos,new C.Cartesian3()),new C.Cartesian3());
     const upv=C.Ellipsoid.WGS84.geodeticSurfaceNormal(camPos,new C.Cartesian3());
     const right=C.Cartesian3.normalize(C.Cartesian3.cross(dir,upv,new C.Cartesian3()),new C.Cartesian3());
@@ -253,7 +259,8 @@ function report(where,e){
   if(where==='sample'&&errCount>5)sampleBroken=true;
 }
 scene.preRender.addEventListener(()=>{try{step()}catch(e){report('step',e)}});
-scene.renderError.addEventListener((sc,e)=>{report('render',e);setTimeout(()=>{viewer.useDefaultRenderLoop=true},500)});
+let restarts=0;
+scene.renderError.addEventListener((sc,e)=>{report('render',e);if(++restarts<=2)setTimeout(()=>{viewer.useDefaultRenderLoop=true},800)});
 try{place(SPOTS[0])}catch(e){report('place',e)}
 }
 </script>
