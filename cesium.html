@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>名古屋ドローンフライト</title>
+<meta name="description" content="名古屋市全域の3D都市モデル（PLATEAU）と航空写真の中を、仮想ドローンで飛び回るブラウザアプリ。">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/cesium@1.148.0/Build/Cesium/Widgets/widgets.css">
+<style>
+:root{color-scheme:dark;--ink:#f3f6fa;--glass:rgba(10,16,28,.62);--line:rgba(255,255,255,.18);--acc:#3fd0ff}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;overflow:hidden;background:#0b1020;color:var(--ink);font:15px/1.4 "Hiragino Sans","Noto Sans JP",system-ui,sans-serif;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+#cv{position:fixed;inset:0}
+.cesium-viewer-bottom{bottom:2px!important;left:auto!important;right:6px!important;max-width:60%}
+.cesium-credit-logoContainer{display:none!important}
+.bar{position:fixed;left:8px;right:8px;top:calc(8px + env(safe-area-inset-top));display:flex;gap:6px;flex-wrap:wrap;align-items:center;z-index:5;pointer-events:none}
+.bar>*{pointer-events:auto}
+h1{font-size:15px;margin:0 6px 0 2px;text-shadow:0 1px 3px #000}
+button,select{font:inherit;font-size:14px;color:var(--ink);background:var(--glass);border:1px solid var(--line);border-radius:10px;min-height:38px;padding:0 12px;-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+button[aria-pressed=true]{background:rgba(63,208,255,.3);border-color:var(--acc)}
+button:focus-visible,select:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.hud{position:fixed;left:8px;top:var(--top,58px);z-index:4;background:var(--glass);border:1px solid var(--line);border-radius:12px;padding:8px 12px;font-variant-numeric:tabular-nums;-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+.hud div{display:flex;gap:10px;justify-content:space-between;font-size:13px;color:#b9c6d6}
+.hud b{font-size:20px;color:var(--ink)}
+#place{font-size:12px;color:#9fd8ff;margin-top:2px;display:block}
+.stick{position:fixed;bottom:calc(40px + env(safe-area-inset-bottom));width:150px;height:150px;border-radius:50%;background:rgba(10,16,28,.35);border:2px solid var(--line);z-index:4;touch-action:none}
+.stick i{position:absolute;left:50%;top:50%;width:60px;height:60px;margin:-30px 0 0 -30px;border-radius:50%;background:rgba(63,208,255,.55);border:2px solid #bff0ff;pointer-events:none}
+.stick span{position:absolute;left:0;right:0;top:-20px;text-align:center;font-size:11px;color:#e3ecf5;text-shadow:0 1px 3px #000;pointer-events:none}
+#sl{left:18px}#sr{right:18px}
+.help{position:fixed;left:50%;bottom:calc(46px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:3;font-size:12px;text-align:center;max-width:min(560px,calc(100% - 360px));text-shadow:0 1px 3px #000}
+#toast{position:fixed;left:50%;top:40%;transform:translate(-50%,-50%);z-index:6;background:rgba(200,40,40,.85);padding:10px 18px;border-radius:12px;font-weight:700;opacity:0;transition:opacity .25s;pointer-events:none}
+#load{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:7;background:var(--glass);border:1px solid var(--line);border-radius:14px;padding:16px 20px;text-align:center;max-width:90vw}
+#load[hidden]{display:none}
+@media (hover:hover) and (pointer:fine){.stick{opacity:.55}}
+@media (max-width:640px){.help{display:none}h1{display:none}.stick{width:130px;height:130px}.hud b{font-size:17px}}
+</style>
+</head>
+<body>
+<div id="cv"></div>
+<div class="bar">
+  <h1>名古屋ドローン</h1>
+  <select id="jump" aria-label="ワープ">
+    <option value="">名所へワープ…</option>
+  </select>
+  <button id="cam">視点: 追従</button>
+  <button id="sport" aria-pressed="false">高速</button>
+  <button id="photo" aria-pressed="true">航空写真</button>
+  <button id="tex">建物: 写真</button>
+</div>
+<div class="hud">
+  <div>高度 <span><b id="alt">0</b> m</span></div>
+  <div>速度 <span><b id="spd">0</b> km/h</span></div>
+  <div>方位 <span><b id="hdg">0</b>°</span></div>
+  <span id="place"></span>
+</div>
+<div class="stick" id="sl"><span>上昇・下降 / 旋回</span><i></i></div>
+<div class="stick" id="sr"><span>前後 / 左右</span><i></i></div>
+<div class="help">W/S 前後・A/D 左右・←/→ 旋回・↑/↓ または Space/Shift 上昇下降・C 視点・B 高速</div>
+<div id="toast">ぶつかりました！</div>
+<pre id="dbg" hidden style="position:fixed;left:8px;right:8px;bottom:200px;z-index:8;max-height:30vh;overflow:auto;font-size:11px;background:rgba(0,0,0,.75);color:#ffb3b3;padding:8px;border-radius:8px;white-space:pre-wrap;-webkit-user-select:text;user-select:text"></pre>
+<div id="load">名古屋の3D都市モデルを読み込んでいます…</div>
+
+<script src="https://cdn.jsdelivr.net/npm/cesium@1.148.0/Build/Cesium/Cesium.js"></script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const C=Cesium;
+// 名所 [名前, 経度, 緯度, 高度(m, 地面から), 方位(度)]
+const SPOTS=[
+  ['名古屋駅',136.8890,35.1712,10,270],
+  ['名古屋城',136.8994,35.1790,90,0],
+  ['栄・中部電力 MIRAI TOWER',136.9085,35.1680,120,0],
+  ['大須',136.9010,35.1585,80,0],
+  ['熱田神宮',136.9086,35.1240,90,0],
+  ['名古屋港',136.8810,35.0960,90,180],
+  ['東山スカイタワー',136.9700,35.1554,150,90],
+  ['金山',136.9005,35.1430,90,0],
+];
+const GEOID=37.5; // PLATEAU 3D Tiles は楕円体高。地面（楕円体）に合わせるため名古屋付近のジオイド高ぶん下げる
+
+const viewer=new C.Viewer('cv',{
+  baseLayer:false,baseLayerPicker:false,geocoder:false,homeButton:false,sceneModePicker:false,
+  navigationHelpButton:false,animation:false,timeline:false,fullscreenButton:false,infoBox:false,
+  selectionIndicator:false,terrainProvider:new C.EllipsoidTerrainProvider(),msaaSamples:1,showRenderLoopErrors:false,scene3DOnly:true
+});
+const scene=viewer.scene,cam=scene.camera;
+scene.screenSpaceCameraController.enableInputs=false;
+scene.screenSpaceCameraController.enableCollisionDetection=false;
+const MOBILE=/iPhone|iPad|Android/.test(navigator.userAgent)||(navigator.maxTouchPoints>1&&innerWidth<1100);
+const Q=new URLSearchParams(location.search);
+const TEX=Q.has('tex')?Q.get('tex')==='1':!MOBILE; // スマホは既定で軽量（建物の写真なし）
+if(MOBILE){viewer.targetFrameRate=30;scene.postProcessStages.fxaa.enabled=false}
+scene.globe.showGroundAtmosphere=false;
+scene.globe.depthTestAgainstTerrain=true;
+scene.globe.baseColor=C.Color.fromCssColorString('#5d646c');
+scene.fog.enabled=true;scene.fog.density=MOBILE?(TEX?0.0012:0.0005):0.00015;scene.fog.screenSpaceErrorFactor=MOBILE?4:2;
+scene.globe.maximumScreenSpaceError=MOBILE?6:2;
+scene.globe.tileCacheSize=MOBILE?30:100;
+viewer.resolutionScale=MOBILE?0.75:Math.min(devicePixelRatio,1.5);
+
+// 航空写真（国土地理院 シームレス空中写真）
+const photo=viewer.imageryLayers.addImageryProvider(new C.UrlTemplateImageryProvider({
+  url:'https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg',maximumLevel:MOBILE?17:18,
+  credit:new C.Credit('<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank">地理院タイル（シームレス空中写真）</a>')
+}));
+const std=viewer.imageryLayers.addImageryProvider(new C.UrlTemplateImageryProvider({
+  url:'https://cyberjapandata.gsi.go.jp/xyz/std/{z}/{x}/{y}.png',maximumLevel:18,
+  credit:new C.Credit('<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank">地理院タイル（標準地図）</a>')
+}));
+std.show=false;
+
+// PLATEAU 建築物（愛知県・各地で最高LODかつテクスチャ優先・最新年度）
+let tileset=null;
+(async()=>{
+  try{
+    tileset=await C.Cesium3DTileset.fromUrl('https://api.plateauview.mlit.go.jp/datacatalog/3dtiles/23-bldg-maxlod2'+(TEX?'':'-notexture')+'-latest/tileset.json',{
+      maximumScreenSpaceError:MOBILE?(TEX?64:32):16,skipLevelOfDetail:true,cullRequestsWhileMoving:true,
+      dynamicScreenSpaceError:true,dynamicScreenSpaceErrorDensity:MOBILE?0.004:0.002,foveatedScreenSpaceError:true,
+      cacheBytes:(MOBILE?(TEX?24:48):384)*1024*1024,maximumCacheOverflowBytes:(MOBILE?(TEX?0:16):256)*1024*1024
+    });
+    const up=C.Cartesian3.fromDegrees(136.906,35.17,-GEOID),base=C.Cartesian3.fromDegrees(136.906,35.17,0);
+    tileset.modelMatrix=C.Matrix4.fromTranslation(C.Cartesian3.subtract(up,base,new C.Cartesian3()));
+    scene.primitives.add(tileset);
+    viewer.creditDisplay.addStaticCredit(new C.Credit('<a href="https://www.mlit.go.jp/plateau/" target="_blank">3D都市モデル（Project PLATEAU）国土交通省</a>'));
+    $('load').hidden=true;
+  }catch(e){
+    console.error(e);$('load').textContent='3D建物を読み込めませんでした（'+e.message+'）。航空写真だけで飛べます。';
+    setTimeout(()=>$('load').hidden=true,6000);
+  }
+})();
+
+// ドローン
+const st={lon:0,lat:0,h:0,heading:0,v:{e:0,n:0,u:0},tiltF:0,tiltR:0,camMode:0,sport:false,ground:0};
+const dronePos=C.Cartesian3.fromDegrees(SPOTS[0][1],SPOTS[0][2],SPOTS[0][3]);
+const hpr=new C.HeadingPitchRoll();
+const S=1.6,tmpM=new C.Matrix4();
+const VF=C.PerInstanceColorAppearance.VERTEX_FORMAT;
+const inst=(geom,off,col)=>new C.GeometryInstance({geometry:geom,modelMatrix:C.Matrix4.fromTranslation(new C.Cartesian3(off[0]*S,off[1]*S,off[2]*S)),attributes:{color:C.ColorGeometryInstanceAttribute.fromColor(C.Color.fromCssColorString(col))}});
+const box=(x,y,z)=>C.BoxGeometry.fromDimensions({dimensions:new C.Cartesian3(x*S,y*S,z*S),vertexFormat:VF});
+// 機体座標: x=前, y=左, z=上
+const insts=[inst(box(.5,.34,.13),[0,0,0],'#e8ecf0'),inst(box(.9,.05,.04),[0,0,-.02],'#22262d'),inst(box(.05,.9,.04),[0,0,-.02],'#22262d')];
+for(const [x,y] of [[.36,.36],[.36,-.36],[-.36,.36],[-.36,-.36]]){
+  insts.push(inst(new C.CylinderGeometry({length:.01*S,topRadius:.2*S,bottomRadius:.2*S,slices:16,vertexFormat:VF}),[x,y,.06],'#8fa3b8'));
+  insts.push(inst(box(.07,.07,.07),[x,y,-.04],x>0?'#ffffff':'#ff3030'));
+}
+const droneP=scene.primitives.add(new C.Primitive({geometryInstances:insts,appearance:new C.PerInstanceColorAppearance({flat:false,translucent:false}),asynchronous:false,modelMatrix:C.Transforms.headingPitchRollToFixedFrame(dronePos,hpr)}));
+const parts=[droneP];
+const setVis=v=>{droneP.show=v};
+
+function place(s){
+  st.lon=s[1];st.lat=s[2];st.heading=C.Math.toRadians(s[4]);st.v={e:0,n:0,u:0};
+  const g=sample(st.lon,st.lat);st.h=(g??0)+s[3];lastGround=g??0;camHeading=st.heading;camInit=false;$('place').textContent=s[0];
+}
+const carto=new C.Cartographic();
+let sampleBroken=false;
+function sample(lon,lat){
+  if(sampleBroken||!scene.sampleHeightSupported)return undefined;
+  carto.longitude=C.Math.toRadians(lon);carto.latitude=C.Math.toRadians(lat);carto.height=0;
+  try{const h=scene.sampleHeight(carto,parts);return (Number.isFinite(h)&&h>-200&&h<2000)?h:undefined}catch(e){report('sample',e);return undefined}
+}
+
+// 入力
+const keys=new Set();
+addEventListener('keydown',e=>{if(e.target.tagName==='SELECT')return;keys.add(e.code);if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code))e.preventDefault();if(e.code==='KeyC')cycleCam();if(e.code==='KeyB')$('sport').click()});
+addEventListener('keyup',e=>keys.delete(e.code));
+addEventListener('blur',()=>keys.clear());
+const sticks={};
+for(const id of ['sl','sr']){
+  const el=$(id),knob=el.querySelector('i');const s=sticks[id]={x:0,y:0,pid:null};
+  const upd=e=>{const r=el.getBoundingClientRect(),R=r.width/2;let dx=(e.clientX-r.left-R)/R,dy=(e.clientY-r.top-R)/R;const m=Math.hypot(dx,dy);if(m>1){dx/=m;dy/=m}s.x=dx;s.y=-dy;knob.style.transform=`translate(${dx*R*.6}px,${dy*R*.6}px)`};
+  el.addEventListener('pointerdown',e=>{s.pid=e.pointerId;el.setPointerCapture(e.pointerId);upd(e);e.preventDefault()});
+  el.addEventListener('pointermove',e=>{if(e.pointerId===s.pid)upd(e)});
+  const end=e=>{if(e.pointerId!==s.pid)return;s.pid=null;s.x=s.y=0;knob.style.transform=''};
+  el.addEventListener('pointerup',end);el.addEventListener('pointercancel',end);
+}
+document.addEventListener('touchmove',e=>{if(!e.target.closest('select'))e.preventDefault()},{passive:false});
+document.addEventListener('gesturestart',e=>e.preventDefault());
+
+const CAMS=['追従','FPV','上空'];
+function cycleCam(){st.camMode=(st.camMode+1)%3;$('cam').textContent='視点: '+CAMS[st.camMode];camInit=false}
+$('cam').onclick=cycleCam;
+$('tex').textContent=TEX?'建物: 写真':'建物: 軽量';$('tex').setAttribute('aria-pressed',TEX);
+$('tex').onclick=()=>{const q=new URLSearchParams(location.search);q.set('tex',TEX?'0':'1');location.search=q.toString()};
+$('sport').onclick=()=>{st.sport=!st.sport;$('sport').setAttribute('aria-pressed',st.sport)};
+$('photo').onclick=()=>{const on=!photo.show;photo.show=on;std.show=!on;$('photo').setAttribute('aria-pressed',on);$('photo').textContent=on?'航空写真':'地図'};
+$('jump').innerHTML+=SPOTS.map((s,i)=>`<option value="${i}">${s[0]}</option>`).join('');
+$('jump').onchange=e=>{if(e.target.value!=='')place(SPOTS[+e.target.value]);e.target.value='';e.target.blur()};
+for(const b of document.querySelectorAll('button'))b.addEventListener('click',()=>b.blur());
+function layout(){document.documentElement.style.setProperty('--top',(document.querySelector('.bar').getBoundingClientRect().bottom+8)+'px')}
+addEventListener('resize',layout);layout();
+
+let toastT=0;function toast(){$('toast').style.opacity=1;toastT=1.2}
+
+// ループ
+const M_LAT=111320;
+let aheadG=undefined,insideT=0,last=performance.now(),camInit=false,camHeading=0,hudT=0,sampleT=0,lastGround=0;
+const camPos=new C.Cartesian3(),camGoal=new C.Cartesian3();
+function step(){
+  const now=performance.now(),dt=Math.min(.05,(now-last)/1000);last=now;
+  const k=c=>keys.has(c)?1:0,L=sticks.sl,R=sticks.sr,cl=v=>Math.max(-1,Math.min(1,v));
+  const inF=cl(k('KeyW')-k('KeyS')+R.y),inR=cl(k('KeyD')-k('KeyA')+R.x);
+  const inU=cl(k('ArrowUp')+k('Space')+k('KeyR')-k('ArrowDown')-k('ShiftLeft')-k('ShiftRight')-k('KeyF')+L.y);
+  const inY=cl(k('ArrowRight')+k('KeyE')-k('ArrowLeft')-k('KeyQ')+L.x);
+  const vmax=st.sport?70:15,vup=st.sport?20:7;
+  st.heading+=inY*(st.sport?1.3:1.2)*dt;
+  const sh=Math.sin(st.heading),ch=Math.cos(st.heading);
+  // 目標速度（東, 北, 上）
+  const te=(inF*sh+inR*ch)*vmax,tn=(inF*ch-inR*sh)*vmax,tu=inU*vup;
+  const a=1-Math.exp(-dt*(st.sport?1.4:2.6));
+  st.v.e+=(te-st.v.e)*a;st.v.n+=(tn-st.v.n)*a;st.v.u+=(tu-st.v.u)*a;
+  const vf=st.v.e*sh+st.v.n*ch,vr=st.v.e*ch-st.v.n*sh;
+  st.tiltF+=(-Math.min(1,vf/30)*.5-st.tiltF)*Math.min(1,dt*6);st.tiltR+=(Math.min(1,vr/30)*.5-st.tiltR)*Math.min(1,dt*6);
+  // 移動候補
+  const kLon=M_LAT*Math.cos(C.Math.toRadians(st.lat));
+  const nlon=st.lon+st.v.e*dt/kLon,nlat=st.lat+st.v.n*dt/M_LAT;
+  let hit=false;
+  // 高さの計測は重いので間引く（足元: 0.25秒ごと, 前方: 0.1秒ごと）
+  sampleT-=dt;insideT-=dt;
+  const sp=Math.hypot(st.v.e,st.v.n);
+  if(insideT<=0){insideT=.25;const gc=sample(st.lon,st.lat);if(gc!==undefined){lastGround=gc;if(gc>st.h-0.2)st.h=gc+0.5}}
+  if(sp>0.3&&sampleT<=0){sampleT=.1;const la=Math.min(0.35,6/sp)+0.1;aheadG=sample(st.lon+st.v.e*la/kLon,st.lat+st.v.n*la/M_LAT)}
+  if(sp>0.3&&aheadG!==undefined&&aheadG>st.h+0.5&&aheadG-lastGround>3){ // 壁
+    hit=sp>5;st.v.e*=-.25;st.v.n*=-.25;aheadG=undefined;
+  }else{st.lon=nlon;st.lat=nlat}
+  st.h+=st.v.u*dt;
+  if(st.h<lastGround+0.4){if(st.v.u<-4)hit=true;st.h=lastGround+0.4;st.v.u=Math.max(0,st.v.u)}
+  st.h=Math.min(3000,st.h);
+  if(![st.lon,st.lat,st.h,st.heading,st.v.e,st.v.n,st.v.u].every(Number.isFinite)){report('state',new Error('NaN state'));place(SPOTS[0]);lastGround=0;return}
+  if(hit&&toastT<=0)toast();
+  C.Cartesian3.fromDegrees(st.lon,st.lat,st.h,C.Ellipsoid.WGS84,dronePos);
+  hpr.heading=st.heading-Math.PI/2;hpr.pitch=st.tiltF;hpr.roll=st.tiltR;
+  C.Transforms.headingPitchRollToFixedFrame(dronePos,hpr,C.Ellipsoid.WGS84,undefined,droneP.modelMatrix);
+  // カメラ
+  setVis(st.camMode!==1);
+  camHeading+=((st.heading-camHeading+Math.PI*3)%(Math.PI*2)-Math.PI)*Math.min(1,dt*(st.camMode===1?20:4));
+  if(st.camMode===1){
+    cam.setView({destination:dronePos,orientation:{heading:st.heading,pitch:-0.12,roll:0}});
+  }else{
+    const range=st.camMode===0?8:260,pitch=st.camMode===0?-0.22:-1.0;
+    const enu=C.Transforms.eastNorthUpToFixedFrame(dronePos,C.Ellipsoid.WGS84,tmpM);
+    const hd=Math.cos(pitch)*range,vz=-Math.sin(pitch)*range;
+    const local=new C.Cartesian3(-Math.sin(camHeading)*hd,-Math.cos(camHeading)*hd,vz);
+    C.Matrix4.multiplyByPoint(enu,local,camGoal);
+    if(!camInit){C.Cartesian3.clone(camGoal,camPos);camInit=true}
+    else C.Cartesian3.lerp(camPos,camGoal,1-Math.exp(-dt*8),camPos);
+    if(!Number.isFinite(camPos.x+camPos.y+camPos.z)){C.Cartesian3.clone(camGoal,camPos)}
+    const dir=C.Cartesian3.normalize(C.Cartesian3.subtract(dronePos,camPos,new C.Cartesian3()),new C.Cartesian3());
+    const upv=C.Ellipsoid.WGS84.geodeticSurfaceNormal(camPos,new C.Cartesian3());
+    const right=C.Cartesian3.normalize(C.Cartesian3.cross(dir,upv,new C.Cartesian3()),new C.Cartesian3());
+    const up2=C.Cartesian3.cross(right,dir,new C.Cartesian3());
+    cam.setView({destination:camPos,orientation:{direction:dir,up:up2}});
+  }
+  // HUD
+  if(toastT>0){toastT-=dt;if(toastT<=0)$('toast').style.opacity=0}
+  hudT-=dt;if(hudT<=0){hudT=.1;
+    $('alt').textContent=Math.round(st.h-lastGround);
+    $('spd').textContent=Math.round(Math.hypot(st.v.e,st.v.n,st.v.u)*3.6);
+    $('hdg').textContent=Math.round((C.Math.toDegrees(st.heading)%360+360)%360);
+  }
+}
+let errCount=0;
+function report(where,e){
+  errCount++;console.error(where,e);
+  const d=$('dbg');if(d&&errCount<=3){d.hidden=false;d.textContent+=`[${where}] ${e&&e.message}\n${(e&&e.stack||'').split('\n').slice(0,6).join('\n')}\n`}
+  if(where==='sample'&&errCount>5)sampleBroken=true;
+}
+scene.preRender.addEventListener(()=>{try{step()}catch(e){report('step',e)}});
+let restarts=0;
+scene.renderError.addEventListener((sc,e)=>{report('render',e);if(++restarts<=2)setTimeout(()=>{viewer.useDefaultRenderLoop=true},800)});
+try{place(SPOTS[0])}catch(e){report('place',e)}
+}
+</script>
+</body>
+</html>

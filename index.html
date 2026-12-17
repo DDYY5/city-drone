@@ -3,16 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<title>名古屋ドローンフライト</title>
-<meta name="description" content="名古屋市全域の3D都市モデル（PLATEAU）と航空写真の中を、仮想ドローンで飛び回るブラウザアプリ。">
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/cesium@1.148.0/Build/Cesium/Widgets/widgets.css">
+<title>City Drone 名古屋</title>
+<meta name="description" content="名古屋市全域の3D都市モデル（PLATEAU）と航空写真・標高の中を、仮想ドローンで飛び回るブラウザアプリ。">
 <style>
 :root{color-scheme:dark;--ink:#f3f6fa;--glass:rgba(10,16,28,.62);--line:rgba(255,255,255,.18);--acc:#3fd0ff}
 *{box-sizing:border-box;min-width:0}
-html,body{margin:0;height:100%;overflow:hidden;background:#0b1020;color:var(--ink);font:15px/1.4 "Hiragino Sans","Noto Sans JP",system-ui,sans-serif;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
-#cv{position:fixed;inset:0}
-.cesium-viewer-bottom{bottom:2px!important;left:auto!important;right:6px!important;max-width:60%}
-.cesium-credit-logoContainer{display:none!important}
+html,body{margin:0;height:100%;overflow:hidden;background:#8fb6dc;color:var(--ink);font:15px/1.4 "Hiragino Sans","Noto Sans JP",system-ui,sans-serif;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+canvas#gl{position:fixed;inset:0;width:100%;height:100%;display:block}
 .bar{position:fixed;left:8px;right:8px;top:calc(8px + env(safe-area-inset-top));display:flex;gap:6px;flex-wrap:wrap;align-items:center;z-index:5;pointer-events:none}
 .bar>*{pointer-events:auto}
 h1{font-size:15px;margin:0 6px 0 2px;text-shadow:0 1px 3px #000}
@@ -23,151 +20,263 @@ button:focus-visible,select:focus-visible{outline:2px solid var(--acc);outline-o
 .hud div{display:flex;gap:10px;justify-content:space-between;font-size:13px;color:#b9c6d6}
 .hud b{font-size:20px;color:var(--ink)}
 #place{font-size:12px;color:#9fd8ff;margin-top:2px;display:block}
-.stick{position:fixed;bottom:calc(40px + env(safe-area-inset-bottom));width:150px;height:150px;border-radius:50%;background:rgba(10,16,28,.35);border:2px solid var(--line);z-index:4;touch-action:none}
+#stat{font-size:11px;color:#9fb0c2;display:block}
+.stick{position:fixed;bottom:calc(36px + env(safe-area-inset-bottom));width:150px;height:150px;border-radius:50%;background:rgba(10,16,28,.35);border:2px solid var(--line);z-index:4;touch-action:none}
 .stick i{position:absolute;left:50%;top:50%;width:60px;height:60px;margin:-30px 0 0 -30px;border-radius:50%;background:rgba(63,208,255,.55);border:2px solid #bff0ff;pointer-events:none}
 .stick span{position:absolute;left:0;right:0;top:-20px;text-align:center;font-size:11px;color:#e3ecf5;text-shadow:0 1px 3px #000;pointer-events:none}
 #sl{left:18px}#sr{right:18px}
-.help{position:fixed;left:50%;bottom:calc(46px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:3;font-size:12px;text-align:center;max-width:min(560px,calc(100% - 360px));text-shadow:0 1px 3px #000}
+.help{position:fixed;left:50%;bottom:calc(40px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:3;font-size:12px;text-align:center;max-width:min(560px,calc(100% - 360px));text-shadow:0 1px 3px #000}
+.credit{position:fixed;right:6px;bottom:calc(2px + env(safe-area-inset-bottom));z-index:3;font-size:10px;color:#e8eef5;text-shadow:0 1px 2px #000;max-width:75%;text-align:right}
+.credit a{color:#bfe6ff}
 #toast{position:fixed;left:50%;top:40%;transform:translate(-50%,-50%);z-index:6;background:rgba(200,40,40,.85);padding:10px 18px;border-radius:12px;font-weight:700;opacity:0;transition:opacity .25s;pointer-events:none}
 #load{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:7;background:var(--glass);border:1px solid var(--line);border-radius:14px;padding:16px 20px;text-align:center;max-width:90vw}
-#load[hidden]{display:none}
+#load[hidden],#dbg[hidden]{display:none}
+#dbg{position:fixed;left:8px;right:8px;bottom:200px;z-index:8;max-height:30vh;overflow:auto;font-size:11px;background:rgba(0,0,0,.75);color:#ffb3b3;padding:8px;border-radius:8px;white-space:pre-wrap;-webkit-user-select:text;user-select:text}
 @media (hover:hover) and (pointer:fine){.stick{opacity:.55}}
 @media (max-width:640px){.help{display:none}h1{display:none}.stick{width:130px;height:130px}.hud b{font-size:17px}}
 </style>
 </head>
 <body>
-<div id="cv"></div>
+<canvas id="gl"></canvas>
 <div class="bar">
-  <h1>名古屋ドローン</h1>
-  <select id="jump" aria-label="ワープ">
-    <option value="">名所へワープ…</option>
-  </select>
+  <h1>City Drone 名古屋</h1>
+  <select id="jump" aria-label="ワープ"><option value="">名所へワープ…</option></select>
   <button id="cam">視点: 追従</button>
   <button id="sport" aria-pressed="false">高速</button>
-  <button id="photo" aria-pressed="true">航空写真</button>
-  <button id="tex">建物: 写真</button>
 </div>
 <div class="hud">
   <div>高度 <span><b id="alt">0</b> m</span></div>
   <div>速度 <span><b id="spd">0</b> km/h</span></div>
   <div>方位 <span><b id="hdg">0</b>°</span></div>
-  <span id="place"></span>
+  <span id="place"></span><span id="stat"></span>
 </div>
 <div class="stick" id="sl"><span>上昇・下降 / 旋回</span><i></i></div>
 <div class="stick" id="sr"><span>前後 / 左右</span><i></i></div>
 <div class="help">W/S 前後・A/D 左右・←/→ 旋回・↑/↓ または Space/Shift 上昇下降・C 視点・B 高速</div>
 <div id="toast">ぶつかりました！</div>
-<pre id="dbg" hidden style="position:fixed;left:8px;right:8px;bottom:200px;z-index:8;max-height:30vh;overflow:auto;font-size:11px;background:rgba(0,0,0,.75);color:#ffb3b3;padding:8px;border-radius:8px;white-space:pre-wrap;-webkit-user-select:text;user-select:text"></pre>
-<div id="load">名古屋の3D都市モデルを読み込んでいます…</div>
+<div id="load">名古屋の街を読み込んでいます…</div>
+<pre id="dbg" hidden></pre>
+<div class="credit">建物: <a href="https://www.mlit.go.jp/plateau/" target="_blank" rel="noopener">3D都市モデル（Project PLATEAU）名古屋市（国土交通省）</a>を加工 / 地面: <a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">地理院タイル（シームレス空中写真・標高）</a></div>
 
-<script src="https://cdn.jsdelivr.net/npm/cesium@1.148.0/Build/Cesium/Cesium.js"></script>
 <script>
-{
+// 起動前のエラーも画面に出す
+addEventListener('error',e=>{const d=document.getElementById('dbg');d.hidden=false;d.textContent+=(e.message||e)+'\n'});
+addEventListener('unhandledrejection',e=>{const d=document.getElementById('dbg');d.hidden=false;d.textContent+=String(e.reason&&e.reason.stack||e.reason)+'\n'});
+</script>
+<script type="importmap">{"imports":{
+  "three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+  "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/",
+  "three-mesh-bvh":"https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.9.18/build/index.module.js"
+}}</script>
+<script type="module">
+import * as THREE from 'three';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {KTX2Loader} from 'three/addons/loaders/KTX2Loader.js';
+import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
+import {computeBoundsTree,disposeBoundsTree,acceleratedRaycast} from 'three-mesh-bvh';
+THREE.BufferGeometry.prototype.computeBoundsTree=computeBoundsTree;
+THREE.BufferGeometry.prototype.disposeBoundsTree=disposeBoundsTree;
+THREE.Mesh.prototype.raycast=acceleratedRaycast;
+
 const $=id=>document.getElementById(id);
-const C=Cesium;
-// 名所 [名前, 経度, 緯度, 高度(m, 地面から), 方位(度)]
-const SPOTS=[
-  ['名古屋駅',136.8890,35.1712,10,270],
-  ['名古屋城',136.8994,35.1790,90,0],
-  ['栄・中部電力 MIRAI TOWER',136.9085,35.1680,120,0],
-  ['大須',136.9010,35.1585,80,0],
-  ['熱田神宮',136.9086,35.1240,90,0],
-  ['名古屋港',136.8810,35.0960,90,180],
-  ['東山スカイタワー',136.9700,35.1554,150,90],
-  ['金山',136.9005,35.1430,90,0],
-];
-const GEOID=37.5; // PLATEAU 3D Tiles は楕円体高。地面（楕円体）に合わせるため名古屋付近のジオイド高ぶん下げる
-
-const viewer=new C.Viewer('cv',{
-  baseLayer:false,baseLayerPicker:false,geocoder:false,homeButton:false,sceneModePicker:false,
-  navigationHelpButton:false,animation:false,timeline:false,fullscreenButton:false,infoBox:false,
-  selectionIndicator:false,terrainProvider:new C.EllipsoidTerrainProvider(),msaaSamples:1,showRenderLoopErrors:false,scene3DOnly:true
-});
-const scene=viewer.scene,cam=scene.camera;
-scene.screenSpaceCameraController.enableInputs=false;
-scene.screenSpaceCameraController.enableCollisionDetection=false;
-const MOBILE=/iPhone|iPad|Android/.test(navigator.userAgent)||(navigator.maxTouchPoints>1&&innerWidth<1100);
+const report=(w,e)=>{console.error(w,e);const d=$('dbg');if(d.textContent.length<2000){d.hidden=false;d.textContent+=`[${w}] ${e&&e.message||e}\n`}};
 const Q=new URLSearchParams(location.search);
-const TEX=Q.has('tex')?Q.get('tex')==='1':!MOBILE; // スマホは既定で軽量（建物の写真なし）
-if(MOBILE){viewer.targetFrameRate=30;scene.postProcessStages.fxaa.enabled=false}
-scene.globe.showGroundAtmosphere=false;
-scene.globe.depthTestAgainstTerrain=true;
-scene.globe.baseColor=C.Color.fromCssColorString('#5d646c');
-scene.fog.enabled=true;scene.fog.density=MOBILE?(TEX?0.0012:0.0005):0.00015;scene.fog.screenSpaceErrorFactor=MOBILE?4:2;
-scene.globe.maximumScreenSpaceError=MOBILE?6:2;
-scene.globe.tileCacheSize=MOBILE?30:100;
-viewer.resolutionScale=MOBILE?0.75:Math.min(devicePixelRatio,1.5);
+const MOBILE=/iPhone|iPad|Android/.test(navigator.userAgent)||(navigator.maxTouchPoints>1&&innerWidth<1100);
+// 読み込む距離（スマホは控えめ）
+const NEAR=+(Q.get('near')||(MOBILE?450:900)), FAR=+(Q.get('far')||(MOBILE?1800:3500));
+const DATA='data/';
 
-// 航空写真（国土地理院 シームレス空中写真）
-const photo=viewer.imageryLayers.addImageryProvider(new C.UrlTemplateImageryProvider({
-  url:'https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg',maximumLevel:MOBILE?17:18,
-  credit:new C.Credit('<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank">地理院タイル（シームレス空中写真）</a>')
-}));
-const std=viewer.imageryLayers.addImageryProvider(new C.UrlTemplateImageryProvider({
-  url:'https://cyberjapandata.gsi.go.jp/xyz/std/{z}/{x}/{y}.png',maximumLevel:18,
-  credit:new C.Credit('<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank">地理院タイル（標準地図）</a>')
-}));
-std.show=false;
+// ---- 座標変換（変換スクリプトと同じ式） ----
+const LON0=136.9066,LAT0=35.1815,GEOID=37.5;
+const R=Math.PI/180,A=6378137,F=1/298.257223563,E2=F*(2-F);
+const sl=Math.sin(LAT0*R),cl=Math.cos(LAT0*R),so=Math.sin(LON0*R),co=Math.cos(LON0*R);
+const N0=A/Math.sqrt(1-E2*sl*sl),O=[N0*cl*co,N0*cl*so,N0*(1-E2)*sl];
+function toLocal(lon,lat,h,out){
+  const p=lat*R,l=lon*R,sp=Math.sin(p),cp=Math.cos(p),N=A/Math.sqrt(1-E2*sp*sp),H=h+GEOID;
+  const X=(N+H)*cp*Math.cos(l),Y=(N+H)*cp*Math.sin(l),Z=(N*(1-E2)+H)*sp;
+  const dx=X-O[0],dy=Y-O[1],dz=Z-O[2];
+  const e=-so*dx+co*dy,n=-sl*co*dx-sl*so*dy+cl*dz,u=cl*co*dx+cl*so*dy+sl*dz;
+  out.set(e,u+(e*e+n*n)/(2*A)-GEOID,-n);return out;
+}
+const KX=111320*Math.cos(LAT0*R),KY=110940;
+const toLonLat=(x,z)=>[LON0+x/KX,LAT0-z/KY];
 
-// PLATEAU 建築物（愛知県・各地で最高LODかつテクスチャ優先・最新年度）
-let tileset=null;
-(async()=>{
+// ---- 描画の準備 ----
+const renderer=new THREE.WebGLRenderer({canvas:$('gl'),antialias:!MOBILE,powerPreference:'high-performance'});
+renderer.setPixelRatio(Math.min(devicePixelRatio,MOBILE?1.5:2));
+const scene=new THREE.Scene();
+const SKY=new THREE.Color(0x9ec3e6);
+scene.background=SKY;scene.fog=new THREE.Fog(SKY,FAR*0.45,FAR*0.95);
+const camera=new THREE.PerspectiveCamera(65,1,0.3,FAR*1.1);
+function resize(){renderer.setSize(innerWidth,innerHeight,false);camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();document.documentElement.style.setProperty('--top',(document.querySelector('.bar').getBoundingClientRect().bottom+8)+'px')}
+addEventListener('resize',resize);resize();
+scene.add(new THREE.HemisphereLight(0xeaf3ff,0x9a8f80,2.0));
+const sun=new THREE.DirectionalLight(0xfff2dc,1.7);sun.position.set(-0.5,1,0.35);scene.add(sun);
+{ // 空のグラデーション
+  const g=new THREE.SphereGeometry(1,24,12),c=[],top=new THREE.Color(0x4f8fd8),hor=new THREE.Color(0xcfe3f5);
+  for(let i=0;i<g.attributes.position.count;i++){const y=g.attributes.position.getY(i);const t=Math.max(0,y);const col=hor.clone().lerp(top,Math.pow(t,0.6));c.push(col.r,col.g,col.b)}
+  g.setAttribute('color',new THREE.Float32BufferAttribute(c,3));
+  const sky=new THREE.Mesh(g,new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.BackSide,fog:false,depthWrite:false}));
+  sky.scale.setScalar(FAR);sky.renderOrder=-1;scene.add(sky);scene.userData.sky=sky;
+}
+
+const ktx2=new KTX2Loader().setTranscoderPath('https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/libs/basis/').detectSupport(renderer);
+const gltf=new GLTFLoader().setKTX2Loader(ktx2).setMeshoptDecoder(MeshoptDecoder);
+
+// ---- 建物タイル ----
+const PAL=[0xd9d6cf,0xcfd3d8,0xe2dccf,0xc9ccd0,0xd8d2c4,0xbfc7cf];
+let tiles=[];
+const loadQ=new Set();let loading=0;const MAXLOAD=MOBILE?3:5;
+const near=[]; // 当たり判定に使う近くのメッシュ
+function disposeObj(o){o.traverse(m=>{if(m.isMesh){m.geometry.disposeBoundsTree?.();m.geometry.dispose();const mt=m.material;mt.map?.dispose();mt.dispose()}})}
+function prep(root,level,t){
+  root.traverse(m=>{
+    if(!m.isMesh)return;
+    const old=m.material,map=old.map;
+    let color=0xffffff;
+    if(!map){const c=old.color;color=(c.r>0.95&&c.g>0.95&&c.b>0.95)?PAL[(t.i*7+t.w)%PAL.length]:c.getHex()}
+    m.material=new THREE.MeshLambertMaterial({map,color,flatShading:true});
+    if(map){map.anisotropy=MOBILE?2:4}
+    old.dispose();
+    m.matrixAutoUpdate=false;m.updateMatrix();
+    if(level==='h'){try{m.geometry.computeBoundsTree()}catch(e){}}
+  });
+  root.updateMatrixWorld(true);
+}
+async function loadTile(t,level){
+  loading++;t.loading=level;
   try{
-    tileset=await C.Cesium3DTileset.fromUrl('https://api.plateauview.mlit.go.jp/datacatalog/3dtiles/23-bldg-maxlod2'+(TEX?'':'-notexture')+'-latest/tileset.json',{
-      maximumScreenSpaceError:MOBILE?(TEX?64:32):16,skipLevelOfDetail:true,cullRequestsWhileMoving:true,
-      dynamicScreenSpaceError:true,dynamicScreenSpaceErrorDensity:MOBILE?0.004:0.002,foveatedScreenSpaceError:true,
-      cacheBytes:(MOBILE?(TEX?24:48):384)*1024*1024,maximumCacheOverflowBytes:(MOBILE?(TEX?0:16):256)*1024*1024
-    });
-    const up=C.Cartesian3.fromDegrees(136.906,35.17,-GEOID),base=C.Cartesian3.fromDegrees(136.906,35.17,0);
-    tileset.modelMatrix=C.Matrix4.fromTranslation(C.Cartesian3.subtract(up,base,new C.Cartesian3()));
-    scene.primitives.add(tileset);
-    viewer.creditDisplay.addStaticCredit(new C.Credit('<a href="https://www.mlit.go.jp/plateau/" target="_blank">3D都市モデル（Project PLATEAU）国土交通省</a>'));
-    $('load').hidden=true;
-  }catch(e){
-    console.error(e);$('load').textContent='3D建物を読み込めませんでした（'+e.message+'）。航空写真だけで飛べます。';
-    setTimeout(()=>$('load').hidden=true,6000);
+    const g=await gltf.loadAsync(`${DATA}t/${t.w}/${t.i}_${level}.glb`);
+    const root=g.scene;prep(root,level,t);
+    if(t.want!==level){disposeObj(root);return} // もう不要
+    if(t.obj){scene.remove(t.obj);disposeObj(t.obj)}
+    t.obj=root;t.level=level;scene.add(root);
+  }catch(e){t.fail=(t.fail||0)+1;if(t.fail<3)report('tile',e)}
+  finally{loading--;t.loading=null}
+}
+const tmpV=new THREE.Vector3();
+function updateTiles(px,pz){
+  const cand=[];
+  for(const t of tiles){
+    const d=Math.hypot(t.x-px,t.z-pz)-t.r;
+    t.d=d;
+    t.want=d<NEAR?'h':d<FAR?'l':null;
+    if(t.want===null&&t.obj&&!t.loading){scene.remove(t.obj);disposeObj(t.obj);t.obj=null;t.level=null}
+    else if(t.want&&t.want!==t.level&&!t.loading&&(t.fail||0)<3)cand.push(t);
   }
-})();
-
-// ドローン
-const st={lon:0,lat:0,h:0,heading:0,v:{e:0,n:0,u:0},tiltF:0,tiltR:0,camMode:0,sport:false,ground:0};
-const dronePos=C.Cartesian3.fromDegrees(SPOTS[0][1],SPOTS[0][2],SPOTS[0][3]);
-const hpr=new C.HeadingPitchRoll();
-const S=1.6,tmpM=new C.Matrix4();
-const VF=C.PerInstanceColorAppearance.VERTEX_FORMAT;
-const inst=(geom,off,col)=>new C.GeometryInstance({geometry:geom,modelMatrix:C.Matrix4.fromTranslation(new C.Cartesian3(off[0]*S,off[1]*S,off[2]*S)),attributes:{color:C.ColorGeometryInstanceAttribute.fromColor(C.Color.fromCssColorString(col))}});
-const box=(x,y,z)=>C.BoxGeometry.fromDimensions({dimensions:new C.Cartesian3(x*S,y*S,z*S),vertexFormat:VF});
-// 機体座標: x=前, y=左, z=上
-const insts=[inst(box(.5,.34,.13),[0,0,0],'#e8ecf0'),inst(box(.9,.05,.04),[0,0,-.02],'#22262d'),inst(box(.05,.9,.04),[0,0,-.02],'#22262d')];
-for(const [x,y] of [[.36,.36],[.36,-.36],[-.36,.36],[-.36,-.36]]){
-  insts.push(inst(new C.CylinderGeometry({length:.01*S,topRadius:.2*S,bottomRadius:.2*S,slices:16,vertexFormat:VF}),[x,y,.06],'#8fa3b8'));
-  insts.push(inst(box(.07,.07,.07),[x,y,-.04],x>0?'#ffffff':'#ff3030'));
+  cand.sort((a,b)=>(a.want==='h'?a.d-400:a.d)-(b.want==='h'?b.d-400:b.d));
+  for(const t of cand){if(loading>=MAXLOAD)break;loadTile(t,t.want)}
+  near.length=0;
+  for(const t of tiles)if(t.obj&&t.d<250)t.obj.traverse(m=>{if(m.isMesh)near.push(m)});
 }
-const droneP=scene.primitives.add(new C.Primitive({geometryInstances:insts,appearance:new C.PerInstanceColorAppearance({flat:false,translucent:false}),asynchronous:false,modelMatrix:C.Transforms.headingPitchRollToFixedFrame(dronePos,hpr)}));
-const parts=[droneP];
-const setVis=v=>{droneP.show=v};
 
+// ---- 地面（航空写真＋標高） ----
+const dem=new Map(); // z14 標高タイル
+function demKey(x,y){return x+'/'+y}
+async function loadDem(x,y){
+  const k=demKey(x,y);if(dem.has(k))return dem.get(k);
+  const p=(async()=>{
+    try{
+      const r=await fetch(`https://cyberjapandata.gsi.go.jp/xyz/dem_png/14/${x}/${y}.png`);
+      if(!r.ok)throw 0;
+      const bmp=await createImageBitmap(await r.blob());
+      const c=document.createElement('canvas');c.width=c.height=256;const g=c.getContext('2d',{willReadFrequently:true});g.drawImage(bmp,0,0);
+      const d=g.getImageData(0,0,256,256).data,h=new Float32Array(65536);
+      for(let i=0;i<65536;i++){const v=d[i*4]*65536+d[i*4+1]*256+d[i*4+2];h[i]=v===8388608?0:(v<8388608?v:v-16777216)*0.01}
+      return h;
+    }catch(e){return null}
+  })();
+  dem.set(k,p);return p;
+}
+const tileXY=(lon,lat,z)=>{const n=2**z;return [(lon+180)/360*n,(1-Math.asinh(Math.tan(lat*R))/Math.PI)/2*n]};
+const tileLon=(x,z)=>x/2**z*360-180, tileLat=(y,z)=>Math.atan(Math.sinh(Math.PI*(1-2*y/2**z)))/R;
+const demCache=new Map();
+function groundAt(lon,lat){
+  const [fx,fy]=tileXY(lon,lat,14),x=Math.floor(fx),y=Math.floor(fy);
+  const h=demCache.get(demKey(x,y));if(!h)return null;
+  const px=Math.min(255,(fx-x)*256),py=Math.min(255,(fy-y)*256),ix=Math.floor(px),iy=Math.floor(py),ax=px-ix,ay=py-iy;
+  const g=(i,j)=>h[Math.min(255,j)*256+Math.min(255,i)];
+  return g(ix,iy)*(1-ax)*(1-ay)+g(ix+1,iy)*ax*(1-ay)+g(ix,iy+1)*(1-ax)*ay+g(ix+1,iy+1)*ax*ay;
+}
+const texLoader=new THREE.TextureLoader();texLoader.setCrossOrigin('anonymous');
+const ground=new Map();
+const GZ=MOBILE?[[16,700],[14,FAR+2000]]:[[17,500],[16,1500],[14,FAR+2500]];
+async function makeGround(z,x,y,key){
+  const SEG=z>=16?8:16;
+  // 必要な標高タイルを先に読む
+  const ks=new Set();for(let j=0;j<=SEG;j++)for(let i=0;i<=SEG;i++){const lo=tileLon(x+i/SEG,z),la=tileLat(y+j/SEG,z);const [fx,fy]=tileXY(lo,la,14);ks.add(Math.floor(Math.min(fx,2**14-1))+'/'+Math.floor(fy))}
+  for(const k of ks){const [a,b]=k.split('/').map(Number);const h=await loadDem(a,b);if(h)demCache.set(k,h)}
+  const pos=new Float32Array((SEG+1)**2*3),uv=new Float32Array((SEG+1)**2*2),v=new THREE.Vector3();
+  const drop=z===14?1.2:z===16&&GZ.length>2?0.4:0;
+  for(let j=0;j<=SEG;j++)for(let i=0;i<=SEG;i++){
+    const lo=tileLon(x+i/SEG,z),la=tileLat(y+j/SEG,z),k=j*(SEG+1)+i;
+    toLocal(lo,la,(groundAt(lo,la)??0)-drop,v);pos.set([v.x,v.y,v.z],k*3);uv.set([i/SEG,1-j/SEG],k*2);
+  }
+  const idx=[];for(let j=0;j<SEG;j++)for(let i=0;i<SEG;i++){const a=j*(SEG+1)+i,b=a+1,c=a+SEG+1,d=c+1;idx.push(a,c,b,b,c,d)}
+  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(pos,3));g.setAttribute('uv',new THREE.BufferAttribute(uv,2));g.setIndex(idx);g.computeBoundingSphere();
+  const tex=await texLoader.loadAsync(`https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/${z}/${x}/${y}.jpg`).catch(()=>null);
+  if(tex){tex.colorSpace=THREE.SRGBColorSpace;tex.anisotropy=MOBILE?4:8}
+  const m=new THREE.Mesh(g,new THREE.MeshBasicMaterial({map:tex,color:tex?0xffffff:0x707880}));
+  m.renderOrder=z===14?-2:-1;m.matrixAutoUpdate=false;
+  const e=ground.get(key);if(!e||e.dead){g.dispose();tex?.dispose();m.material.dispose();return}
+  e.mesh=m;scene.add(m);
+}
+function updateGround(px,pz){
+  const [lon,lat]=toLonLat(px,pz),want=new Set();
+  for(const [z,rad] of GZ){
+    const [fx,fy]=tileXY(lon,lat,z);const span=rad/(40075016*Math.cos(lat*R)/2**z);const n=Math.ceil(span);
+    for(let dy=-n;dy<=n;dy++)for(let dx=-n;dx<=n;dx++){const x=Math.floor(fx)+dx,y=Math.floor(fy)+dy;if(Math.hypot(x+.5-fx,y+.5-fy)>span+0.8)continue;want.add(z+'/'+x+'/'+y)}
+  }
+  for(const [k,e] of ground)if(!want.has(k)){e.dead=true;if(e.mesh){scene.remove(e.mesh);e.mesh.geometry.dispose();e.mesh.material.map?.dispose();e.mesh.material.dispose()}ground.delete(k)}
+  for(const k of want)if(!ground.has(k)){const [z,x,y]=k.split('/').map(Number);ground.set(k,{});makeGround(z,x,y,k).catch(e=>report('ground',e))}
+  // 使わない標高タイルを捨てる
+  if(dem.size>80){dem.clear();}
+}
+function groundHeightLocal(x,z){const [lo,la]=toLonLat(x,z);const h=groundAt(lo,la);if(h==null)return null;return toLocal(lo,la,h,tmpV).y}
+
+// ---- ドローン ----
+const drone=new THREE.Group();
+{
+  const L=c=>new THREE.MeshLambertMaterial({color:c});
+  const body=new THREE.Mesh(new THREE.BoxGeometry(.34,.13,.5),L(0xe8ecf0));drone.add(body);
+  const camb=new THREE.Mesh(new THREE.BoxGeometry(.12,.1,.1),L(0x22262d));camb.position.set(0,-.08,-.26);drone.add(camb);
+  drone.props=[];
+  for(const [x,z] of [[.36,.36],[-.36,.36],[.36,-.36],[-.36,-.36]]){
+    const arm=new THREE.Mesh(new THREE.BoxGeometry(.05,.04,.52),L(0x22262d));arm.position.set(x/2,0,z/2);arm.rotation.y=Math.atan2(x,z);drone.add(arm);
+    const p=new THREE.Mesh(new THREE.BoxGeometry(.42,.008,.04),new THREE.MeshBasicMaterial({color:0x9fb3c8}));p.position.set(x,.08,z);drone.add(p);drone.props.push(p);
+    const led=new THREE.Mesh(new THREE.SphereGeometry(.03,8,6),new THREE.MeshBasicMaterial({color:z<0?0xffffff:0xff3030}));led.position.set(x,-.03,z);drone.add(led);
+  }
+  drone.scale.setScalar(1.6);
+}
+scene.add(drone);
+
+const SPOTS=[
+  ['名古屋駅',136.8872,35.1706,10,270],
+  ['名古屋城',136.8994,35.1790,60,0],
+  ['栄・中部電力 MIRAI TOWER',136.9085,35.1660,60,0],
+  ['大須',136.9010,35.1585,40,0],
+  ['熱田神宮',136.9086,35.1240,50,0],
+  ['金山',136.9005,35.1430,40,0],
+  ['名古屋港',136.8810,35.0960,50,180],
+  ['東山スカイタワー',136.9700,35.1554,80,90],
+];
+$('jump').innerHTML+=SPOTS.map((s,i)=>`<option value="${i}">${s[0]}</option>`).join('');
+resize();
+const st={pos:new THREE.Vector3(),vel:new THREE.Vector3(),yaw:0,tiltF:0,tiltR:0,camMode:0,sport:false,floor:0,pendingAlt:null};
 function place(s){
-  st.lon=s[1];st.lat=s[2];st.heading=C.Math.toRadians(s[4]);st.v={e:0,n:0,u:0};
-  const g=sample(st.lon,st.lat);st.h=(g??0)+s[3];lastGround=g??0;camHeading=st.heading;camInit=false;$('place').textContent=s[0];
+  toLocal(s[1],s[2],0,st.pos);st.vel.set(0,0,0);st.yaw=-s[4]*R;st.pendingAlt=s[3];st.pos.y+=s[3];
+  $('place').textContent=s[0];camInit=false;lastTileUpd.set(1e9,0,1e9);
 }
-const carto=new C.Cartographic();
-let sampleBroken=false;
-function sample(lon,lat){
-  if(sampleBroken||!scene.sampleHeightSupported)return undefined;
-  carto.longitude=C.Math.toRadians(lon);carto.latitude=C.Math.toRadians(lat);carto.height=0;
-  try{const h=scene.sampleHeight(carto,parts);return (Number.isFinite(h)&&h>-200&&h<2000)?h:undefined}catch(e){report('sample',e);return undefined}
-}
+$('jump').onchange=e=>{if(e.target.value!=='')place(SPOTS[+e.target.value]);e.target.value='';e.target.blur()};
 
-// 入力
+// ---- 入力 ----
 const keys=new Set();
 addEventListener('keydown',e=>{if(e.target.tagName==='SELECT')return;keys.add(e.code);if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code))e.preventDefault();if(e.code==='KeyC')cycleCam();if(e.code==='KeyB')$('sport').click()});
-addEventListener('keyup',e=>keys.delete(e.code));
-addEventListener('blur',()=>keys.clear());
+addEventListener('keyup',e=>keys.delete(e.code));addEventListener('blur',()=>keys.clear());
 const sticks={};
 for(const id of ['sl','sr']){
   const el=$(id),knob=el.querySelector('i');const s=sticks[id]={x:0,y:0,pid:null};
-  const upd=e=>{const r=el.getBoundingClientRect(),R=r.width/2;let dx=(e.clientX-r.left-R)/R,dy=(e.clientY-r.top-R)/R;const m=Math.hypot(dx,dy);if(m>1){dx/=m;dy/=m}s.x=dx;s.y=-dy;knob.style.transform=`translate(${dx*R*.6}px,${dy*R*.6}px)`};
+  const upd=e=>{const r=el.getBoundingClientRect(),Rr=r.width/2;let dx=(e.clientX-r.left-Rr)/Rr,dy=(e.clientY-r.top-Rr)/Rr;const m=Math.hypot(dx,dy);if(m>1){dx/=m;dy/=m}s.x=dx;s.y=-dy;knob.style.transform=`translate(${dx*Rr*.6}px,${dy*Rr*.6}px)`};
   el.addEventListener('pointerdown',e=>{s.pid=e.pointerId;el.setPointerCapture(e.pointerId);upd(e);e.preventDefault()});
   el.addEventListener('pointermove',e=>{if(e.pointerId===s.pid)upd(e)});
   const end=e=>{if(e.pointerId!==s.pid)return;s.pid=null;s.x=s.y=0;knob.style.transform=''};
@@ -175,100 +284,102 @@ for(const id of ['sl','sr']){
 }
 document.addEventListener('touchmove',e=>{if(!e.target.closest('select'))e.preventDefault()},{passive:false});
 document.addEventListener('gesturestart',e=>e.preventDefault());
-
 const CAMS=['追従','FPV','上空'];
 function cycleCam(){st.camMode=(st.camMode+1)%3;$('cam').textContent='視点: '+CAMS[st.camMode];camInit=false}
 $('cam').onclick=cycleCam;
-$('tex').textContent=TEX?'建物: 写真':'建物: 軽量';$('tex').setAttribute('aria-pressed',TEX);
-$('tex').onclick=()=>{const q=new URLSearchParams(location.search);q.set('tex',TEX?'0':'1');location.search=q.toString()};
 $('sport').onclick=()=>{st.sport=!st.sport;$('sport').setAttribute('aria-pressed',st.sport)};
-$('photo').onclick=()=>{const on=!photo.show;photo.show=on;std.show=!on;$('photo').setAttribute('aria-pressed',on);$('photo').textContent=on?'航空写真':'地図'};
-$('jump').innerHTML+=SPOTS.map((s,i)=>`<option value="${i}">${s[0]}</option>`).join('');
-$('jump').onchange=e=>{if(e.target.value!=='')place(SPOTS[+e.target.value]);e.target.value='';e.target.blur()};
 for(const b of document.querySelectorAll('button'))b.addEventListener('click',()=>b.blur());
-function layout(){document.documentElement.style.setProperty('--top',(document.querySelector('.bar').getBoundingClientRect().bottom+8)+'px')}
-addEventListener('resize',layout);layout();
+let toastT=0;const toast=()=>{$('toast').style.opacity=1;toastT=1.2};
 
-let toastT=0;function toast(){$('toast').style.opacity=1;toastT=1.2}
+// ---- 当たり判定 ----
+const ray=new THREE.Raycaster();ray.firstHitOnly=true;
+const DOWN=new THREE.Vector3(0,-1,0);
+function castNear(origin,dir,far){ray.set(origin,dir);ray.far=far;const h=ray.intersectObjects(near,false);return h.length?h[0]:null}
 
-// ループ
-const M_LAT=111320;
-let aheadG=undefined,insideT=0,last=performance.now(),camInit=false,camHeading=0,hudT=0,sampleT=0,lastGround=0;
-const camPos=new C.Cartesian3(),camGoal=new C.Cartesian3();
-function step(){
-  const now=performance.now(),dt=Math.min(.05,(now-last)/1000);last=now;
-  const k=c=>keys.has(c)?1:0,L=sticks.sl,R=sticks.sr,cl=v=>Math.max(-1,Math.min(1,v));
-  const inF=cl(k('KeyW')-k('KeyS')+R.y),inR=cl(k('KeyD')-k('KeyA')+R.x);
+// ---- メインループ ----
+const fwd=new THREE.Vector3(),rgt=new THREE.Vector3(),tgt=new THREE.Vector3(),camPos=new THREE.Vector3(),look=new THREE.Vector3(),o=new THREE.Vector3(),dir=new THREE.Vector3();
+const lastTileUpd=new THREE.Vector3(1e9,0,1e9);
+let last=performance.now(),camInit=false,hudT=0,floorT=0,tileT=0,propA=0;
+function step(dt){
+  const k=c=>keys.has(c)?1:0,L=sticks.sl,Rs=sticks.sr,cl=v=>Math.max(-1,Math.min(1,v));
+  const inF=cl(k('KeyW')-k('KeyS')+Rs.y),inR=cl(k('KeyD')-k('KeyA')+Rs.x);
   const inU=cl(k('ArrowUp')+k('Space')+k('KeyR')-k('ArrowDown')-k('ShiftLeft')-k('ShiftRight')-k('KeyF')+L.y);
-  const inY=cl(k('ArrowRight')+k('KeyE')-k('ArrowLeft')-k('KeyQ')+L.x);
-  const vmax=st.sport?70:15,vup=st.sport?20:7;
-  st.heading+=inY*(st.sport?1.3:1.2)*dt;
-  const sh=Math.sin(st.heading),ch=Math.cos(st.heading);
-  // 目標速度（東, 北, 上）
-  const te=(inF*sh+inR*ch)*vmax,tn=(inF*ch-inR*sh)*vmax,tu=inU*vup;
-  const a=1-Math.exp(-dt*(st.sport?1.4:2.6));
-  st.v.e+=(te-st.v.e)*a;st.v.n+=(tn-st.v.n)*a;st.v.u+=(tu-st.v.u)*a;
-  const vf=st.v.e*sh+st.v.n*ch,vr=st.v.e*ch-st.v.n*sh;
-  st.tiltF+=(-Math.min(1,vf/30)*.5-st.tiltF)*Math.min(1,dt*6);st.tiltR+=(Math.min(1,vr/30)*.5-st.tiltR)*Math.min(1,dt*6);
-  // 移動候補
-  const kLon=M_LAT*Math.cos(C.Math.toRadians(st.lat));
-  const nlon=st.lon+st.v.e*dt/kLon,nlat=st.lat+st.v.n*dt/M_LAT;
+  const inY=cl(k('ArrowLeft')+k('KeyQ')-k('ArrowRight')-k('KeyE')-L.x);
+  const vmax=st.sport?60:15,vup=st.sport?18:7;
+  st.yaw+=inY*(st.sport?1.3:1.2)*dt;
+  fwd.set(-Math.sin(st.yaw),0,-Math.cos(st.yaw));rgt.set(Math.cos(st.yaw),0,-Math.sin(st.yaw));
+  tgt.copy(fwd).multiplyScalar(inF*vmax).addScaledVector(rgt,inR*vmax);tgt.y=inU*vup;
+  st.vel.lerp(tgt,1-Math.exp(-dt*(st.sport?1.4:2.6)));
+  const lf=st.vel.dot(fwd)/30,lr=st.vel.dot(rgt)/30;
+  st.tiltF+=(-Math.min(1,lf)*.5-st.tiltF)*Math.min(1,dt*6);st.tiltR+=(-Math.min(1,lr)*.5-st.tiltR)*Math.min(1,dt*6);
+  // 壁
+  const hs=Math.hypot(st.vel.x,st.vel.z);
   let hit=false;
-  // 高さの計測は重いので間引く（足元: 0.25秒ごと, 前方: 0.1秒ごと）
-  sampleT-=dt;insideT-=dt;
-  const sp=Math.hypot(st.v.e,st.v.n);
-  if(insideT<=0){insideT=.25;const gc=sample(st.lon,st.lat);if(gc!==undefined){lastGround=gc;if(gc>st.h-0.2)st.h=gc+0.5}}
-  if(sp>0.3&&sampleT<=0){sampleT=.1;const la=Math.min(0.35,6/sp)+0.1;aheadG=sample(st.lon+st.v.e*la/kLon,st.lat+st.v.n*la/M_LAT)}
-  if(sp>0.3&&aheadG!==undefined&&aheadG>st.h+0.5&&aheadG-lastGround>3){ // 壁
-    hit=sp>5;st.v.e*=-.25;st.v.n*=-.25;aheadG=undefined;
-  }else{st.lon=nlon;st.lat=nlat}
-  st.h+=st.v.u*dt;
-  if(st.h<lastGround+0.4){if(st.v.u<-4)hit=true;st.h=lastGround+0.4;st.v.u=Math.max(0,st.v.u)}
-  st.h=Math.min(3000,st.h);
-  if(![st.lon,st.lat,st.h,st.heading,st.v.e,st.v.n,st.v.u].every(Number.isFinite)){report('state',new Error('NaN state'));place(SPOTS[0]);lastGround=0;return}
+  if(hs>0.2&&near.length){
+    dir.set(st.vel.x,0,st.vel.z).normalize();o.copy(st.pos);
+    const h=castNear(o,dir,hs*dt+1.2);
+    if(h){hit=hs>5;st.vel.x*=-0.25;st.vel.z*=-0.25}
+  }
+  if(!hit){st.pos.x+=st.vel.x*dt;st.pos.z+=st.vel.z*dt}
+  st.pos.y+=st.vel.y*dt;
+  // 足元（地面と屋上）
+  floorT-=dt;
+  if(floorT<=0){
+    floorT=0.1;
+    const g=groundHeightLocal(st.pos.x,st.pos.z);let f=g??st.floor;
+    if(near.length){o.set(st.pos.x,st.pos.y+1.5,st.pos.z);const h=castNear(o,DOWN,400);if(h)f=Math.max(f,h.point.y)}
+    // 開始・ワープ直後は「地面または屋上から指定の高さ」に合わせる
+    if(st.pendingAlt!=null&&g!=null){
+      o.set(st.pos.x,st.pos.y+600,st.pos.z);const top=near.length?castNear(o,DOWN,1200):null;
+      st.pos.y=Math.max(g,top?top.point.y:g)+st.pendingAlt;st.pendingAlt=null;f=Math.max(g,top?top.point.y:g);
+    }
+    st.floor=f;
+  }
+  if(st.pos.y<st.floor+0.4){if(st.vel.y<-4)hit=true;st.pos.y=st.floor+0.4;st.vel.y=Math.max(0,st.vel.y)}
+  st.pos.y=Math.min(1500,st.pos.y);
   if(hit&&toastT<=0)toast();
-  C.Cartesian3.fromDegrees(st.lon,st.lat,st.h,C.Ellipsoid.WGS84,dronePos);
-  hpr.heading=st.heading-Math.PI/2;hpr.pitch=st.tiltF;hpr.roll=st.tiltR;
-  C.Transforms.headingPitchRollToFixedFrame(dronePos,hpr,C.Ellipsoid.WGS84,undefined,droneP.modelMatrix);
-  // カメラ
-  setVis(st.camMode!==1);
-  camHeading+=((st.heading-camHeading+Math.PI*3)%(Math.PI*2)-Math.PI)*Math.min(1,dt*(st.camMode===1?20:4));
-  if(st.camMode===1){
-    cam.setView({destination:dronePos,orientation:{heading:st.heading,pitch:-0.12,roll:0}});
-  }else{
-    const range=st.camMode===0?8:260,pitch=st.camMode===0?-0.22:-1.0;
-    const enu=C.Transforms.eastNorthUpToFixedFrame(dronePos,C.Ellipsoid.WGS84,tmpM);
-    const hd=Math.cos(pitch)*range,vz=-Math.sin(pitch)*range;
-    const local=new C.Cartesian3(-Math.sin(camHeading)*hd,-Math.cos(camHeading)*hd,vz);
-    C.Matrix4.multiplyByPoint(enu,local,camGoal);
-    if(!camInit){C.Cartesian3.clone(camGoal,camPos);camInit=true}
-    else C.Cartesian3.lerp(camPos,camGoal,1-Math.exp(-dt*8),camPos);
-    if(!Number.isFinite(camPos.x+camPos.y+camPos.z)){C.Cartesian3.clone(camGoal,camPos)}
-    const dir=C.Cartesian3.normalize(C.Cartesian3.subtract(dronePos,camPos,new C.Cartesian3()),new C.Cartesian3());
-    const upv=C.Ellipsoid.WGS84.geodeticSurfaceNormal(camPos,new C.Cartesian3());
-    const right=C.Cartesian3.normalize(C.Cartesian3.cross(dir,upv,new C.Cartesian3()),new C.Cartesian3());
-    const up2=C.Cartesian3.cross(right,dir,new C.Cartesian3());
-    cam.setView({destination:camPos,orientation:{direction:dir,up:up2}});
+  drone.position.copy(st.pos);drone.rotation.set(0,0,0);drone.rotateY(st.yaw);drone.rotateX(st.tiltF);drone.rotateZ(st.tiltR);
+  propA+=dt*60;drone.props.forEach((p,i)=>p.rotation.y=propA*(i%2?1:-1));
+  drone.visible=st.camMode!==1;
+  if(st.camMode===0){camPos.copy(st.pos).addScaledVector(fwd,-6.5);camPos.y+=2.2;look.copy(st.pos).addScaledVector(fwd,4);look.y+=0.4}
+  else if(st.camMode===1){camPos.copy(st.pos).addScaledVector(fwd,0.4);camPos.y-=0.1;look.copy(camPos).addScaledVector(fwd,10);look.y-=1.2}
+  else{camPos.copy(st.pos).addScaledVector(fwd,-90);camPos.y+=150;look.copy(st.pos)}
+  if(!camInit||st.camMode===1){camera.position.copy(camPos);camInit=true}else camera.position.lerp(camPos,1-Math.exp(-dt*(st.camMode===2?3:7)));
+  camera.lookAt(look);
+  scene.userData.sky.position.copy(camera.position);
+  // タイル更新
+  tileT-=dt;
+  if(tileT<=0||Math.hypot(st.pos.x-lastTileUpd.x,st.pos.z-lastTileUpd.z)>60){
+    tileT=0.5;
+    if(Math.hypot(st.pos.x-lastTileUpd.x,st.pos.z-lastTileUpd.z)>60){updateGround(st.pos.x,st.pos.z);lastTileUpd.copy(st.pos)}
+    updateTiles(st.pos.x,st.pos.z);
   }
-  // HUD
+}
+function hud(dt){
   if(toastT>0){toastT-=dt;if(toastT<=0)$('toast').style.opacity=0}
-  hudT-=dt;if(hudT<=0){hudT=.1;
-    $('alt').textContent=Math.round(st.h-lastGround);
-    $('spd').textContent=Math.round(Math.hypot(st.v.e,st.v.n,st.v.u)*3.6);
-    $('hdg').textContent=Math.round((C.Math.toDegrees(st.heading)%360+360)%360);
-  }
+  hudT-=dt;if(hudT>0)return;hudT=0.2;
+  $('alt').textContent=Math.round(st.pos.y-st.floor);
+  $('spd').textContent=Math.round(st.vel.length()*3.6);
+  $('hdg').textContent=Math.round(((-st.yaw/R)%360+360)%360);
+  const shown=tiles.filter(t=>t.obj).length;
+  $('stat').textContent=`建物 ${shown}区画${loading?' 読込中…':''}`;
 }
-let errCount=0;
-function report(where,e){
-  errCount++;console.error(where,e);
-  const d=$('dbg');if(d&&errCount<=3){d.hidden=false;d.textContent+=`[${where}] ${e&&e.message}\n${(e&&e.stack||'').split('\n').slice(0,6).join('\n')}\n`}
-  if(where==='sample'&&errCount>5)sampleBroken=true;
+function loop(now){
+  const dt=Math.min(0.05,(now-last)/1000);last=now;
+  try{if(tiles.length){step(dt);hud(dt)}}catch(e){report('step',e)}
+  renderer.render(scene,camera);
+  requestAnimationFrame(loop);
 }
-scene.preRender.addEventListener(()=>{try{step()}catch(e){report('step',e)}});
-let restarts=0;
-scene.renderError.addEventListener((sc,e)=>{report('render',e);if(++restarts<=2)setTimeout(()=>{viewer.useDefaultRenderLoop=true},800)});
-try{place(SPOTS[0])}catch(e){report('place',e)}
-}
+(async()=>{
+  try{
+    const r=await fetch(DATA+'tiles.json');if(!r.ok)throw new Error('tiles.json '+r.status);
+    const idx=await r.json();
+    tiles=idx.map(e=>({w:e[0],i:e[1],x:e[2],y:e[3],z:e[4],r:e[5],obj:null,level:null,loading:null,want:null}));
+    place(SPOTS[0]);
+    $('load').hidden=true;
+  }catch(e){report('init',e);$('load').textContent='データを読み込めませんでした'}
+})();
+requestAnimationFrame(loop);
 </script>
 </body>
 </html>
