@@ -80,7 +80,7 @@ const GEOID=37.5; // PLATEAU 3D Tiles は楕円体高。地面（楕円体）に
 const viewer=new C.Viewer('cv',{
   baseLayer:false,baseLayerPicker:false,geocoder:false,homeButton:false,sceneModePicker:false,
   navigationHelpButton:false,animation:false,timeline:false,fullscreenButton:false,infoBox:false,
-  selectionIndicator:false,terrainProvider:new C.EllipsoidTerrainProvider(),msaaSamples:1,showRenderLoopErrors:false
+  selectionIndicator:false,terrainProvider:new C.EllipsoidTerrainProvider(),msaaSamples:1,showRenderLoopErrors:false,scene3DOnly:true
 });
 const scene=viewer.scene,cam=scene.camera;
 scene.screenSpaceCameraController.enableInputs=false;
@@ -126,7 +126,7 @@ let tileset=null;
 
 // ドローン
 const st={lon:0,lat:0,h:0,heading:0,v:{e:0,n:0,u:0},tiltF:0,tiltR:0,camMode:0,sport:false,ground:0};
-const dronePos=new C.Cartesian3();
+const dronePos=C.Cartesian3.fromDegrees(SPOTS[0][1],SPOTS[0][2],SPOTS[0][3]);
 const hpr=new C.HeadingPitchRoll();
 const droneOri=()=>C.Transforms.headingPitchRollQuaternion(dronePos,hpr);
 const parts=[];
