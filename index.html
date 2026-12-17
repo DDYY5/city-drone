@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>名古屋ドローンフライト</title>
 <meta name="description" content="名古屋市全域の3D都市モデル（PLATEAU）と航空写真の中を、仮想ドローンで飛び回るブラウザアプリ。">
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/cesium@1.148.0/Build/Cesium/Widgets/widgets.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/cesium@1.148.0/Build/CesiumUnminified/Widgets/widgets.css">
 <style>
 :root{color-scheme:dark;--ink:#f3f6fa;--glass:rgba(10,16,28,.62);--line:rgba(255,255,255,.18);--acc:#3fd0ff}
 *{box-sizing:border-box;min-width:0}
@@ -56,9 +56,10 @@ button:focus-visible,select:focus-visible{outline:2px solid var(--acc);outline-o
 <div class="stick" id="sr"><span>前後 / 左右</span><i></i></div>
 <div class="help">W/S 前後・A/D 左右・←/→ 旋回・↑/↓ または Space/Shift 上昇下降・C 視点・B 高速</div>
 <div id="toast">ぶつかりました！</div>
+<pre id="dbg" hidden style="position:fixed;left:8px;right:8px;bottom:200px;z-index:8;max-height:30vh;overflow:auto;font-size:11px;background:rgba(0,0,0,.75);color:#ffb3b3;padding:8px;border-radius:8px;white-space:pre-wrap;-webkit-user-select:text;user-select:text"></pre>
 <div id="load">名古屋の3D都市モデルを読み込んでいます…</div>
 
-<script src="https://cdn.jsdelivr.net/npm/cesium@1.148.0/Build/Cesium/Cesium.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/cesium@1.148.0/Build/CesiumUnminified/Cesium.js"></script>
 <script>
 {
 const $=id=>document.getElementById(id);
@@ -79,7 +80,7 @@ const GEOID=37.5; // PLATEAU 3D Tiles は楕円体高。地面（楕円体）に
 const viewer=new C.Viewer('cv',{
   baseLayer:false,baseLayerPicker:false,geocoder:false,homeButton:false,sceneModePicker:false,
   navigationHelpButton:false,animation:false,timeline:false,fullscreenButton:false,infoBox:false,
-  selectionIndicator:false,terrainProvider:new C.EllipsoidTerrainProvider(),msaaSamples:1
+  selectionIndicator:false,terrainProvider:new C.EllipsoidTerrainProvider(),msaaSamples:1,showRenderLoopErrors:false
 });
 const scene=viewer.scene,cam=scene.camera;
 scene.screenSpaceCameraController.enableInputs=false;
@@ -146,11 +147,11 @@ function place(s){
   const g=sample(st.lon,st.lat);st.h=(g??0)+s[3];camInit=false;$('place').textContent=s[0];
 }
 const carto=new C.Cartographic();
+let sampleBroken=false;
 function sample(lon,lat){
-  if(!scene.sampleHeightSupported)return undefined;
+  if(sampleBroken||!scene.sampleHeightSupported)return undefined;
   carto.longitude=C.Math.toRadians(lon);carto.latitude=C.Math.toRadians(lat);carto.height=0;
-  const h=scene.sampleHeight(carto,parts);
-  return h;
+  try{return scene.sampleHeight(carto,parts)}catch(e){report('sample',e);return undefined}
 }
 
 // 入力
@@ -245,8 +246,15 @@ function step(){
     $('hdg').textContent=Math.round((C.Math.toDegrees(st.heading)%360+360)%360);
   }
 }
-scene.preRender.addEventListener(step);
-place(SPOTS[0]);
+let errCount=0;
+function report(where,e){
+  errCount++;console.error(where,e);
+  const d=$('dbg');if(d&&errCount<=3){d.hidden=false;d.textContent+=`[${where}] ${e&&e.message}\n${(e&&e.stack||'').split('\n').slice(0,6).join('\n')}\n`}
+  if(where==='sample'&&errCount>5)sampleBroken=true;
+}
+scene.preRender.addEventListener(()=>{try{step()}catch(e){report('step',e)}});
+scene.renderError.addEventListener((sc,e)=>{report('render',e);setTimeout(()=>{viewer.useDefaultRenderLoop=true},500)});
+try{place(SPOTS[0])}catch(e){report('place',e)}
 }
 </script>
 </body>
