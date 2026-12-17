@@ -93,7 +93,7 @@ if(MOBILE){viewer.targetFrameRate=30;scene.postProcessStages.fxaa.enabled=false}
 scene.globe.showGroundAtmosphere=false;
 scene.globe.depthTestAgainstTerrain=true;
 scene.globe.baseColor=C.Color.fromCssColorString('#5d646c');
-scene.fog.enabled=true;scene.fog.density=MOBILE?0.0005:0.00015;scene.fog.screenSpaceErrorFactor=MOBILE?4:2;
+scene.fog.enabled=true;scene.fog.density=MOBILE?(TEX?0.0012:0.0005):0.00015;scene.fog.screenSpaceErrorFactor=MOBILE?4:2;
 scene.globe.maximumScreenSpaceError=MOBILE?6:2;
 scene.globe.tileCacheSize=MOBILE?30:100;
 viewer.resolutionScale=MOBILE?0.75:Math.min(devicePixelRatio,1.5);
@@ -114,9 +114,9 @@ let tileset=null;
 (async()=>{
   try{
     tileset=await C.Cesium3DTileset.fromUrl('https://api.plateauview.mlit.go.jp/datacatalog/3dtiles/23-bldg-maxlod2'+(TEX?'':'-notexture')+'-latest/tileset.json',{
-      maximumScreenSpaceError:MOBILE?32:16,skipLevelOfDetail:true,cullRequestsWhileMoving:true,
+      maximumScreenSpaceError:MOBILE?(TEX?64:32):16,skipLevelOfDetail:true,cullRequestsWhileMoving:true,
       dynamicScreenSpaceError:true,dynamicScreenSpaceErrorDensity:MOBILE?0.004:0.002,foveatedScreenSpaceError:true,
-      cacheBytes:(MOBILE?48:384)*1024*1024,maximumCacheOverflowBytes:(MOBILE?16:256)*1024*1024
+      cacheBytes:(MOBILE?(TEX?24:48):384)*1024*1024,maximumCacheOverflowBytes:(MOBILE?(TEX?0:16):256)*1024*1024
     });
     const up=C.Cartesian3.fromDegrees(136.906,35.17,-GEOID),base=C.Cartesian3.fromDegrees(136.906,35.17,0);
     tileset.modelMatrix=C.Matrix4.fromTranslation(C.Cartesian3.subtract(up,base,new C.Cartesian3()));
