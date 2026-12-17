@@ -66,7 +66,7 @@ const $=id=>document.getElementById(id);
 const C=Cesium;
 // 名所 [名前, 経度, 緯度, 高度(m, 地面から), 方位(度)]
 const SPOTS=[
-  ['名古屋駅',136.8890,35.1712,140,270],
+  ['名古屋駅',136.8890,35.1712,10,270],
   ['名古屋城',136.8994,35.1790,90,0],
   ['栄・中部電力 MIRAI TOWER',136.9085,35.1680,120,0],
   ['大須',136.9010,35.1585,80,0],
@@ -190,7 +190,7 @@ let toastT=0;function toast(){$('toast').style.opacity=1;toastT=1.2}
 
 // ループ
 const M_LAT=111320;
-let last=performance.now(),camInit=false,camHeading=0,hudT=0,sampleT=0,lastGround=0;
+let insideT=0,last=performance.now(),camInit=false,camHeading=0,hudT=0,sampleT=0,lastGround=0;
 const camPos=new C.Cartesian3(),camGoal=new C.Cartesian3();
 function step(){
   const now=performance.now(),dt=Math.min(.05,(now-last)/1000);last=now;
@@ -212,6 +212,8 @@ function step(){
   const nlon=st.lon+st.v.e*dt/kLon,nlat=st.lat+st.v.n*dt/M_LAT;
   let hit=false;
   sampleT-=dt;
+  insideT-=dt;
+  if(insideT<=0){insideT=.4;const gc=sample(st.lon,st.lat);if(gc!==undefined&&gc>st.h-0.2){st.h=gc+0.5;lastGround=gc}}
   let g=undefined;
   if(Math.hypot(st.v.e,st.v.n)>0.3||sampleT<=0){g=sample(nlon,nlat);sampleT=.15}
   if(g!==undefined&&g>st.h+0.5&&g-lastGround>3){ // 壁
