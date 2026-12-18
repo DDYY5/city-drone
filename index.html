@@ -25,6 +25,13 @@ button:focus-visible,select:focus-visible{outline:2px solid var(--acc);outline-o
 .stick i{position:absolute;left:50%;top:50%;width:60px;height:60px;margin:-30px 0 0 -30px;border-radius:50%;background:rgba(63,208,255,.55);border:2px solid #bff0ff;pointer-events:none}
 .stick span{position:absolute;left:0;right:0;top:-20px;text-align:center;font-size:11px;color:#e3ecf5;text-shadow:0 1px 3px #000;pointer-events:none}
 #sl{left:18px}#sr{right:18px}
+.gim{position:fixed;right:10px;top:50%;transform:translateY(-60%);z-index:4;display:flex;flex-direction:column;align-items:center;gap:6px;background:var(--glass);border:1px solid var(--line);border-radius:14px;padding:6px;-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+.gim button{min-height:40px;width:44px;padding:0;font-size:13px}
+.gim .trk{position:relative;width:44px;height:120px;border-radius:10px;background:rgba(255,255,255,.08);touch-action:none}
+.gim .trk i{position:absolute;left:4px;right:4px;height:22px;margin-top:-11px;border-radius:8px;background:rgba(63,208,255,.7);border:2px solid #bff0ff;pointer-events:none}
+.gim .trk b{position:absolute;left:0;right:0;height:2px;background:rgba(255,255,255,.5);pointer-events:none}
+.gim small{font-size:11px;color:#d6e2ee;font-variant-numeric:tabular-nums}
+@media (max-width:640px){.gim .trk{height:96px}}
 .help{position:fixed;left:50%;bottom:calc(40px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:3;font-size:12px;text-align:center;max-width:min(560px,calc(100% - 360px));text-shadow:0 1px 3px #000}
 .credit{position:fixed;right:6px;bottom:calc(2px + env(safe-area-inset-bottom));z-index:3;font-size:10px;color:#e8eef5;text-shadow:0 1px 2px #000;max-width:75%;text-align:right}
 .credit a{color:#bfe6ff}
@@ -52,7 +59,14 @@ button:focus-visible,select:focus-visible{outline:2px solid var(--acc);outline-o
 </div>
 <div class="stick" id="sl"><span>上昇・下降 / 旋回</span><i></i></div>
 <div class="stick" id="sr"><span>前後 / 左右</span><i></i></div>
-<div class="help">W/S 前後・A/D 左右・←/→ 旋回・↑/↓ または Space/Shift 上昇下降・C 視点・B 高速</div>
+<div class="gim" aria-label="カメラの向き">
+  <button id="gUp" aria-label="見上げる">見上</button>
+  <div class="trk" id="gTrk"><b id="gZero"></b><i id="gKnob"></i></div>
+  <button id="gLevel" aria-label="水平">水平</button>
+  <button id="gDown" aria-label="真下を見る">真下</button>
+  <small id="gVal">0°</small>
+</div>
+<div class="help">W/S 前後・A/D 左右・←/→ 旋回・↑/↓ または Space/Shift 上昇下降・I/K カメラ上下・C 視点・B 高速</div>
 <div id="toast">ぶつかりました！</div>
 <div id="load">名古屋の街を読み込んでいます…</div>
 <pre id="dbg" hidden></pre>
@@ -285,6 +299,15 @@ for(const id of ['sl','sr']){
 }
 document.addEventListener('touchmove',e=>{if(!e.target.closest('select'))e.preventDefault()},{passive:false});
 document.addEventListener('gesturestart',e=>e.preventDefault());
+// カメラの向き（ジンバル）: +35°(見上げ) 〜 -90°(真下)
+const GMAX=35,GMIN=-90;let gim=-10;
+function setGim(v){gim=Math.max(GMIN,Math.min(GMAX,Math.round(v)));const t=(GMAX-gim)/(GMAX-GMIN);$('gKnob').style.top=(t*100)+'%';$('gVal').textContent=gim+'°'}
+$('gZero').style.top=((GMAX-0)/(GMAX-GMIN)*100)+'%';setGim(gim);
+{const trk=$('gTrk');let pid=null;const upd=e=>{const r=trk.getBoundingClientRect();setGim(GMAX-(e.clientY-r.top)/r.height*(GMAX-GMIN))};
+ trk.addEventListener('pointerdown',e=>{pid=e.pointerId;trk.setPointerCapture(pid);upd(e);e.preventDefault()});
+ trk.addEventListener('pointermove',e=>{if(e.pointerId===pid)upd(e)});
+ trk.addEventListener('pointerup',()=>pid=null);trk.addEventListener('pointercancel',()=>pid=null);}
+$('gUp').onclick=()=>setGim(30);$('gLevel').onclick=()=>setGim(0);$('gDown').onclick=()=>setGim(-90);
 const CAMS=['追従','FPV','上空'];
 function cycleCam(){st.camMode=(st.camMode+1)%3;$('cam').textContent='視点: '+CAMS[st.camMode];camInit=false}
 $('cam').onclick=cycleCam;
@@ -342,10 +365,19 @@ function step(dt){
   drone.position.copy(st.pos);drone.rotation.set(0,0,0);drone.rotateY(st.yaw);drone.rotateX(st.tiltF);drone.rotateZ(st.tiltR);
   propA+=dt*60;drone.props.forEach((p,i)=>p.rotation.y=propA*(i%2?1:-1));
   drone.visible=st.camMode!==1;
-  if(st.camMode===0){camPos.copy(st.pos).addScaledVector(fwd,-6.5);camPos.y+=2.2;look.copy(st.pos).addScaledVector(fwd,4);look.y+=0.4}
-  else if(st.camMode===1){camPos.copy(st.pos).addScaledVector(fwd,0.4);camPos.y-=0.1;look.copy(camPos).addScaledVector(fwd,10);look.y-=1.2}
+  if(keys.has('KeyI'))setGim(gim+60*dt);if(keys.has('KeyK'))setGim(gim-60*dt);
+  const gp=gim*R,gc=Math.cos(gp),gs=Math.sin(gp);
+  dir.copy(fwd).multiplyScalar(gc);dir.y=gs; // 見る方向
+  if(st.camMode===0){
+    // 追従: ドローンの後ろからジンバルの向きで見る（真下なら真上から）
+    camPos.copy(st.pos).addScaledVector(dir,-7);camPos.y+=1.2*gc+0.3;look.copy(st.pos).addScaledVector(dir,4);
+    if(gim<-80)camPos.addScaledVector(fwd,-0.01);
+  }
+  else if(st.camMode===1){camPos.copy(st.pos).addScaledVector(fwd,0.4);camPos.y-=0.1;look.copy(camPos).addScaledVector(dir,10);if(gim<-80)look.addScaledVector(fwd,0.05)}
   else{camPos.copy(st.pos).addScaledVector(fwd,-90);camPos.y+=150;look.copy(st.pos)}
+  if(st.camMode!==1)camPos.y=Math.max(camPos.y,st.floor+0.5);
   if(!camInit||st.camMode===1){camera.position.copy(camPos);camInit=true}else camera.position.lerp(camPos,1-Math.exp(-dt*(st.camMode===2?3:7)));
+  if(st.camMode!==2&&gim<-75)camera.up.copy(fwd);else camera.up.set(0,1,0);
   camera.lookAt(look);
   scene.userData.sky.position.copy(camera.position);
   // タイル更新
