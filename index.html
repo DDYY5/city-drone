@@ -38,7 +38,7 @@ button:focus-visible,select:focus-visible{outline:2px solid var(--acc);outline-o
 #toast{position:fixed;left:50%;top:40%;transform:translate(-50%,-50%);z-index:6;background:rgba(200,40,40,.85);padding:10px 18px;border-radius:12px;font-weight:700;opacity:0;transition:opacity .25s;pointer-events:none}
 #load{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:7;background:var(--glass);border:1px solid var(--line);border-radius:14px;padding:16px 20px;text-align:center;max-width:90vw}
 #load[hidden],#dbg[hidden]{display:none}
-#dbg{position:fixed;left:8px;right:8px;bottom:200px;z-index:8;max-height:30vh;overflow:auto;font-size:11px;background:rgba(0,0,0,.75);color:#ffb3b3;padding:8px;border-radius:8px;white-space:pre-wrap;-webkit-user-select:text;user-select:text}
+#dbg{position:fixed;left:8px;right:70px;bottom:200px;z-index:8;max-height:30vh;overflow:auto;font-size:11px;background:rgba(0,0,0,.75);color:#ffb3b3;padding:8px;border-radius:8px;white-space:pre-wrap;-webkit-user-select:text;user-select:text}
 @media (hover:hover) and (pointer:fine){.stick{opacity:.55}}
 @media (max-width:640px){.help{display:none}h1{display:none}.stick{width:130px;height:130px}.hud b{font-size:17px}}
 </style>
@@ -69,12 +69,12 @@ button:focus-visible,select:focus-visible{outline:2px solid var(--acc);outline-o
 <div class="help">W/S 前後・A/D 左右・←/→ 旋回・↑/↓ または Space/Shift 上昇下降・I/K カメラ上下・C 視点・B 高速</div>
 <div id="toast">ぶつかりました！</div>
 <div id="load">名古屋の街を読み込んでいます…</div>
-<pre id="dbg" hidden></pre>
+<pre id="dbg" hidden title="タップで閉じる"></pre>
 <div class="credit">建物: <a href="https://www.mlit.go.jp/plateau/" target="_blank" rel="noopener">3D都市モデル（Project PLATEAU）名古屋市（国土交通省）</a>を加工 / 地面: <a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">地理院タイル（シームレス空中写真・標高）</a></div>
 
 <script>
 // 起動前のエラーも画面に出す
-addEventListener('error',e=>{const d=document.getElementById('dbg');d.hidden=false;d.textContent+=(e.message||e)+'\n'});
+addEventListener('error',e=>{const m=e.message||'';if(!m||/^Script error\.?$/.test(m))return;const d=document.getElementById('dbg');if(d.textContent.includes(m))return;d.hidden=false;d.textContent+=m+'\n'});
 addEventListener('unhandledrejection',e=>{const d=document.getElementById('dbg');d.hidden=false;d.textContent+=String(e.reason&&e.reason.stack||e.reason)+'\n'});
 </script>
 <script type="importmap">{"imports":{
@@ -93,7 +93,10 @@ THREE.BufferGeometry.prototype.disposeBoundsTree=disposeBoundsTree;
 THREE.Mesh.prototype.raycast=acceleratedRaycast;
 
 const $=id=>document.getElementById(id);
-const report=(w,e)=>{console.error(w,e);const d=$('dbg');if(d.textContent.length<2000){d.hidden=false;d.textContent+=`[${w}] ${e&&e.message||e}\n`}};
+// 通信の一時的な失敗は自動で再試行し、画面には出さない。続けて起きる問題だけ小さく表示する
+const seen=new Map();
+const report=(w,e,quiet)=>{console.error(w,e);if(quiet)return;const msg=`[${w}] ${e&&e.message||e}`;const n=(seen.get(msg)||0)+1;seen.set(msg,n);if(n>1)return;const d=$('dbg');if(d.textContent.length<1500){d.hidden=false;d.textContent+=msg+'\n'}};
+$('dbg').addEventListener('click',()=>{$('dbg').hidden=true;$('dbg').textContent=''});
 const Q=new URLSearchParams(location.search);
 const MOBILE=/iPhone|iPad|Android/.test(navigator.userAgent)||(navigator.maxTouchPoints>1&&innerWidth<1100);
 // 読み込む距離（スマホは控えめ）
@@ -165,7 +168,7 @@ async function loadTile(t,level){
     if(t.want!==level){disposeObj(root);return} // もう不要
     if(t.obj){scene.remove(t.obj);disposeObj(t.obj)}
     t.obj=root;t.level=level;scene.add(root);
-  }catch(e){t.fail=(t.fail||0)+1;if(t.fail<3)report('tile',e)}
+  }catch(e){t.fail=(t.fail||0)+1;report('tile',e,t.fail<3)}
   finally{loading--;t.loading=null}
 }
 const tmpV=new THREE.Vector3();
@@ -242,7 +245,7 @@ function updateGround(px,pz){
     for(let dy=-n;dy<=n;dy++)for(let dx=-n;dx<=n;dx++){const x=Math.floor(fx)+dx,y=Math.floor(fy)+dy;if(Math.hypot(x+.5-fx,y+.5-fy)>span+0.8)continue;want.add(z+'/'+x+'/'+y)}
   }
   for(const [k,e] of ground)if(!want.has(k)){e.dead=true;if(e.mesh){scene.remove(e.mesh);e.mesh.geometry.dispose();e.mesh.material.map?.dispose();e.mesh.material.dispose()}ground.delete(k)}
-  for(const k of want)if(!ground.has(k)){const [z,x,y]=k.split('/').map(Number);ground.set(k,{});makeGround(z,x,y,k).catch(e=>report('ground',e))}
+  for(const k of want)if(!ground.has(k)){const [z,x,y]=k.split('/').map(Number);ground.set(k,{});makeGround(z,x,y,k).catch(e=>{report('ground',e,true);ground.delete(k)})}
   // 使わない標高タイルを捨てる
   if(dem.size>80){dem.clear();}
 }
