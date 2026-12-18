@@ -100,7 +100,7 @@ $('dbg').addEventListener('click',()=>{$('dbg').hidden=true;$('dbg').textContent
 const Q=new URLSearchParams(location.search);
 const MOBILE=/iPhone|iPad|Android/.test(navigator.userAgent)||(navigator.maxTouchPoints>1&&innerWidth<1100);
 // 読み込む距離（スマホは控えめ）
-const NEAR=+(Q.get('near')||(MOBILE?450:900)), FAR=+(Q.get('far')||(MOBILE?1800:3500));
+const NEAR=+(Q.get('near')||(MOBILE?700:1200)), FAR=+(Q.get('far')||(MOBILE?2000:3500));
 const DATA='data/';
 
 // ---- 座標変換（変換スクリプトと同じ式） ----
@@ -142,17 +142,47 @@ const gltf=new GLTFLoader().setKTX2Loader(ktx2).setMeshoptDecoder(MeshoptDecoder
 
 // ---- 建物タイル ----
 const PAL=[0xd9d6cf,0xcfd3d8,0xe2dccf,0xc9ccd0,0xd8d2c4,0xbfc7cf];
+// 写真のない壁に使う外壁テクスチャ（窓のあるビルの壁。1枚=横14m×縦14m）
+const facadeTex=(()=>{
+  const S=256,c=document.createElement('canvas');c.width=c.height=S;const g=c.getContext('2d');
+  g.fillStyle='#f2f0ec';g.fillRect(0,0,S,S);
+  const cell=S/4;
+  for(let j=0;j<4;j++){
+    g.fillStyle='rgba(0,0,0,.06)';g.fillRect(0,j*cell+cell*.88,S,cell*.12); // 床の帯
+    for(let i=0;i<4;i++){
+      const x=i*cell+cell*.12,y=j*cell+cell*.22,w=cell*.76,h=cell*.52;
+      const gr=g.createLinearGradient(x,y,x+w,y+h);gr.addColorStop(0,'#55697c');gr.addColorStop(.55,'#7e93a6');gr.addColorStop(1,'#4a5c6d');
+      g.fillStyle=gr;g.fillRect(x,y,w,h);
+      g.fillStyle='rgba(255,255,255,.35)';g.fillRect(x+w*.49,y,w*.02,h); // 窓枠
+    }
+  }
+  const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=MOBILE?4:8;return t;
+})();
+function facadeMaterial(color){
+  const m=new THREE.MeshLambertMaterial({map:facadeTex,color,flatShading:true});
+  m.onBeforeCompile=sh=>{
+    // 座標は区画の中心からの相対値（大きな数のままだと精度不足で模様がザラつく）
+    sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vFWP;').replace('#include <project_vertex>','#include <project_vertex>\nvFWP=mat3(modelMatrix)*transformed;vFWP.y+=modelMatrix[3].y;');
+    sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nvarying vec3 vFWP;').replace('#include <map_fragment>',`
+      vec3 fN=normalize(cross(dFdx(vFWP),dFdy(vFWP)));
+      vec2 fd=normalize(vec2(-fN.z,fN.x)+vec2(1e-5));
+      vec2 fUv=vec2(dot(vFWP.xz,fd),vFWP.y)/14.0;
+      diffuseColor*=texture2D(map,fUv);`);
+  };
+  m.customProgramCacheKey=()=>'facade';
+  return m;
+}
 let tiles=[];
 const loadQ=new Set();let loading=0;const MAXLOAD=MOBILE?3:5;
 const near=[]; // 当たり判定に使う近くのメッシュ
-function disposeObj(o){o.traverse(m=>{if(m.isMesh){m.geometry.disposeBoundsTree?.();m.geometry.dispose();const mt=m.material;mt.map?.dispose();mt.dispose()}})}
+function disposeObj(o){o.traverse(m=>{if(m.isMesh){m.geometry.disposeBoundsTree?.();m.geometry.dispose();const mt=m.material;if(mt.map!==facadeTex)mt.map?.dispose();mt.dispose()}})}
 function prep(root,level,t){
   root.traverse(m=>{
     if(!m.isMesh)return;
     const old=m.material,map=old.map;
     let color=0xffffff;
     if(!map){const c=old.color;color=(c.r>0.95&&c.g>0.95&&c.b>0.95)?PAL[(t.i*7+t.w)%PAL.length]:c.getHex()}
-    m.material=new THREE.MeshLambertMaterial({map,color,flatShading:true});
+    m.material=(old.name==='facade')?facadeMaterial(color):new THREE.MeshLambertMaterial({map,color,flatShading:true});
     if(map){map.anisotropy=MOBILE?2:4}
     old.dispose();
     m.matrixAutoUpdate=false;m.updateMatrix();
@@ -268,7 +298,7 @@ const drone=new THREE.Group();
 scene.add(drone);
 
 const SPOTS=[
-  ['名古屋駅',136.8872,35.1706,10,270],
+  ['名古屋駅',136.8858,35.1708,10,270],
   ['名古屋城',136.8994,35.1790,60,0],
   ['栄・中部電力 MIRAI TOWER',136.9085,35.1660,60,0],
   ['大須',136.9010,35.1585,40,0],
